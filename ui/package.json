@@ -19,22 +19,22 @@
     "@nuxt/types": "2.18.1",
     "@nuxtjs/i18n": "9.5.6",
     "@nuxtjs/tailwindcss": "6.14.0",
-    "@openapitools/openapi-generator-cli": "2.42.0",
+    "@openapitools/openapi-generator-cli": "2.44.1",
     "@types/luxon": "3.7.6",
-    "@types/node": "22.20.5",
-    "@typescript-eslint/eslint-plugin": "8.72.1",
-    "@typescript-eslint/parser": "8.72.1",
+    "@types/node": "22.20.8",
+    "@typescript-eslint/eslint-plugin": "8.75.0",
+    "@typescript-eslint/parser": "8.75.0",
     "eslint": "8.57.1",
     "eslint-plugin-vue": "9.33.0",
     "luxon": "3.7.2",
     "nuxt": "3.21.11",
     "typescript": "5.9.3",
     "vitest": "3.2.7",
-    "vue-tsc": "3.3.11",
+    "vue-tsc": "3.4.1",
     "@nuxtjs/google-adsense": "3.0.3"
   },
   "overrides": {
-    "proxy-agent": "8.0.2",
+    "proxy-agent": "8.0.3",
     "concurrently": "9.2.5"
   },
   "dependencies": {
