@@ -51,7 +51,7 @@ if (attribute.description) {
 						<ExternalLink :url="`https://esi.evetech.net/latest/dogma/attributes/${attribute.attributeId}`">ESI JSON</ExternalLink>
 					</li>
 					<li>
-						<ExternalLink :url="`https://sde.jita.space/latest/dogma/attributes/${attribute.attributeId}`">SDE JSON</ExternalLink>
+						<ExternalLink :url="`https://sde.evetech.net/tranquility/latest/dogmaAttributes/${attribute.attributeId}.json`">SDE JSON</ExternalLink>
 					</li>
 				</ul>
 			</CardWrapper>
