@@ -4,6 +4,7 @@ import {DAY as DAY_MS, HOUR as HOUR_MS, SECOND as SECOND_MS} from "~/lib/timeUti
 import AttibuteId from "~/components/dogma/units/AttibuteId.vue";
 import Sizeclass from "~/components/dogma/units/Sizeclass.vue";
 import DefaultUnit from "~/components/dogma/units/DefaultUnit.vue";
+import Distance from "~/components/dogma/units/Distance.vue";
 import AbsolutePercent from "~/components/dogma/units/AbsolutePercent.vue";
 import TypeLink from "~/components/helpers/TypeLink.vue";
 import {isInverseUnit, toDisplayValue} from "~/lib/dogmaUnits";
@@ -15,6 +16,7 @@ import {
 	DATETIME,
 	GROUP_ID,
 	HOURS,
+	METER,
 	MILLISECONDS,
 	MONEY,
 	SECOND,
@@ -43,6 +45,7 @@ const unit = await refdataApi.getUnit({unitId: props.unitId});
 		<AbsolutePercent v-else-if="unit.unitId == ABSOLUTE_PERCENT" :value="value" />
 		<AbsolutePercent v-else-if="isInverseUnit(unit.unitId)" :value="toDisplayValue(unit.unitId, value)" />
 		<Money v-else-if="unit.unitId == MONEY" :value="value" />
+		<Distance v-else-if="unit.unitId == METER" :value="value" />
 		<GroupLink v-else-if="unit.unitId == GROUP_ID" :group-id="value" />
 		<TypeLink v-else-if="unit.unitId == TYPE_ID" :type-id="value" />
 		<Duration v-else-if="unit.unitId == HOURS" :milliseconds="value * HOUR_MS" />
