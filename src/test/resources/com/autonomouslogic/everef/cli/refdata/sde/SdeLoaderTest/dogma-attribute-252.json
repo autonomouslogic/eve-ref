@@ -1,0 +1,25 @@
+{
+  "data_type" : 5,
+  "default_value" : 0.0,
+  "description" : {
+    "en" : "How much security status is modified by for killing this entity.  Depending on the entity, this may be a positive or negative amount.\r\nValue is a % movement of the character's current security towards the upper/lower limit."
+  },
+  "display_name" : {
+    "de" : "Sicherheitsstatus-Abschussanzahl",
+    "en" : "Security Status Kill Amount",
+    "es" : "Cantidad de estado de seguridad por asesinato",
+    "fr" : "Statut de sécurité après destruction",
+    "ja" : "破壊時セキュリティーステータス変動量",
+    "ko" : "처치 시 시큐리티 수치 증가",
+    "ru" : "Повышение СС за уничтожение",
+    "zh" : "安全等级击毁数量"
+  },
+  "display_when_zero" : false,
+  "high_is_good" : true,
+  "name" : "entitySecurityStatusKillBonus",
+  "published" : true,
+  "stackable" : true,
+  "unit_id" : 109,
+  "category_id" : 32,
+  "attribute_id" : 252
+}

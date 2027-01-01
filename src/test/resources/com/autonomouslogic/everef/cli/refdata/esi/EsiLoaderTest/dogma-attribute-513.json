@@ -1,0 +1,15 @@
+{
+  "attribute_id" : 513,
+  "default_value" : 5000,
+  "description" : {
+    "en" : "Duration of entities Stasis Web "
+  },
+  "display_name" : {
+    "en" : ""
+  },
+  "high_is_good" : true,
+  "icon_id" : 0,
+  "name" : "modifyTargetSpeedDuration",
+  "stackable" : true,
+  "unit_id" : 3
+}

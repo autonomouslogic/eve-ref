@@ -1,0 +1,15 @@
+{
+  "attribute_id" : 252,
+  "default_value" : 0,
+  "description" : {
+    "en" : "How much security status is modified by for killing this entity.  Depending on the entity, this may be a positive or negative amount.\r\nValue is a % movement of the character's current security towards the upper/lower limit."
+  },
+  "display_name" : {
+    "en" : "Security Status Kill Amount"
+  },
+  "high_is_good" : true,
+  "name" : "entitySecurityStatusKillBonus",
+  "published" : true,
+  "stackable" : true,
+  "unit_id" : 109
+}

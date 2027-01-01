@@ -1,0 +1,15 @@
+{
+  "attribute_id" : 2794,
+  "default_value" : 0,
+  "description" : {
+    "en" : ""
+  },
+  "display_name" : {
+    "en" : "Activation Delay"
+  },
+  "high_is_good" : true,
+  "name" : "cynoJammerActivationDelay",
+  "published" : true,
+  "stackable" : true,
+  "unit_id" : 3
+}

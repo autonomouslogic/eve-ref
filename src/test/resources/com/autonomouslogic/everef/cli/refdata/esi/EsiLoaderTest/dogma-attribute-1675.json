@@ -1,0 +1,15 @@
+{
+  "attribute_id" : 1675,
+  "default_value" : 0,
+  "description" : {
+    "en" : "Amount of propulsion jamming assist. Used by NPCGroupPropJamAssist. Negative values is a bonus so e.g. -20 is a 20% bonus"
+  },
+  "display_name" : {
+    "en" : "NPC group propulsion jamming bonus"
+  },
+  "high_is_good" : true,
+  "name" : "entityGroupPropJamBonus",
+  "published" : true,
+  "stackable" : true,
+  "unit_id" : 109
+}

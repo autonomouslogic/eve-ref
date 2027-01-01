@@ -1,0 +1,15 @@
+{
+  "attribute_id" : 1676,
+  "default_value" : 0,
+  "description" : {
+    "en" : "Amount of armor resistance bonus. Used by NPCGroupArmorAssist. Negative values is a bonus so e.g. -20 is a 20% bonus"
+  },
+  "display_name" : {
+    "en" : "NPC group armor resistance bonus"
+  },
+  "high_is_good" : true,
+  "name" : "entityGroupArmorResistanceBonus",
+  "published" : true,
+  "stackable" : true,
+  "unit_id" : 109
+}

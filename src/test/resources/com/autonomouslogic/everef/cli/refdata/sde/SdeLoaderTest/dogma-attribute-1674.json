@@ -1,0 +1,15 @@
+{
+  "data_type" : 5,
+  "default_value" : 0.0,
+  "description" : {
+    "en" : "amount of speed increase by NPCGroupSpeedAssist effect. Negative values is a bonus so e.g. -20 is a 20% bonus"
+  },
+  "display_when_zero" : false,
+  "high_is_good" : true,
+  "name" : "entityGroupSpeedBonus",
+  "published" : true,
+  "stackable" : true,
+  "unit_id" : 109,
+  "category_id" : 20,
+  "attribute_id" : 1674
+}

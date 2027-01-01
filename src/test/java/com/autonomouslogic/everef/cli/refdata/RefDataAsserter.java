@@ -46,6 +46,9 @@ public class RefDataAsserter {
 			for (var id : testConfig.getIds()) {
 				var existing = actualValues.get(id);
 				var json = store.get(id);
+				if (json == null) {
+					continue;
+				}
 				var actual = existing == null ? json : objectMerger.merge(existing, json);
 				actualValues.put(id, actual);
 			}

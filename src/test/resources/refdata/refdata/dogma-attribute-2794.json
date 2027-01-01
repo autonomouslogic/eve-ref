@@ -1,0 +1,25 @@
+{
+  "attribute_id" : 2794,
+  "default_value" : 0.0,
+  "description" : {
+    "en" : ""
+  },
+  "display_name" : {
+    "en" : "Activation Delay",
+    "de" : "Aktivierungsverzögerung",
+    "es" : "Demora de activación",
+    "fr" : "Retard de l'activation",
+    "ja" : "起動ディレイ",
+    "ko" : "작동 준비 시간",
+    "ru" : "Задержка перед активацией",
+    "zh" : "激活延迟"
+  },
+  "high_is_good" : true,
+  "name" : "cynoJammerActivationDelay",
+  "published" : true,
+  "stackable" : true,
+  "unit_id" : 101,
+  "data_type" : 5,
+  "display_when_zero" : false,
+  "category_id" : 7
+}

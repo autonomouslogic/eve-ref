@@ -1,0 +1,14 @@
+{
+  "attribute_id" : 1459,
+  "default_value" : 1,
+  "description" : {
+    "en" : "Chance of the remote shield boosting effect being used"
+  },
+  "display_name" : {
+    "en" : ""
+  },
+  "high_is_good" : true,
+  "name" : "npcRemoteShieldBoostChance",
+  "stackable" : true,
+  "unit_id" : 109
+}

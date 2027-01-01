@@ -1,0 +1,26 @@
+{
+  "attribute_id" : 216,
+  "default_value" : 0.0,
+  "description" : {
+    "en" : "Scales the capacitor need for fitted modules."
+  },
+  "display_name" : {
+    "en" : "Capacitor Need Multiplier",
+    "de" : "Energiespeicher-Verbrauchsmultiplikator",
+    "es" : "Mult. de necesidad del condensador",
+    "fr" : "Multiplicateur des besoins énergétiques du capaciteur",
+    "ja" : "キャパシタ消費乗数",
+    "ko" : "캐패시터 요구량 조정",
+    "ru" : "Снижение потребления энергии",
+    "zh" : "电容需求倍增系数"
+  },
+  "high_is_good" : true,
+  "icon_id" : 1400,
+  "name" : "capacitorNeedMultiplier",
+  "published" : true,
+  "stackable" : true,
+  "unit_id" : 104,
+  "data_type" : 5,
+  "display_when_zero" : false,
+  "category_id" : 5
+}

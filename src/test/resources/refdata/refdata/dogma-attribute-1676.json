@@ -1,0 +1,25 @@
+{
+  "attribute_id" : 1676,
+  "default_value" : 0.0,
+  "description" : {
+    "en" : "Amount of armor resistance bonus. Used by NPCGroupArmorAssist. Negative values is a bonus so e.g. -20 is a 20% bonus"
+  },
+  "display_name" : {
+    "en" : "NPC group armor resistance bonus",
+    "de" : "Panzerung-Resistenzbonus für NPC-Gruppen",
+    "es" : "Bonificación de resistencia de blindaje del grupo PNJ",
+    "fr" : "Bonus de résistance de blindage de groupe PNJ",
+    "ja" : "NPC グループアーマーレジスタンスボーナス",
+    "ko" : "NPC 그룹 장갑 저항 보너스",
+    "ru" : "Влияние на сопротивляемость брони группы NPC",
+    "zh" : "NPC群体装甲抗性加成"
+  },
+  "high_is_good" : true,
+  "name" : "entityGroupArmorResistanceBonus",
+  "published" : true,
+  "stackable" : true,
+  "unit_id" : 205,
+  "data_type" : 5,
+  "display_when_zero" : false,
+  "category_id" : 20
+}

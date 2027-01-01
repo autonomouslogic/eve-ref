@@ -1,0 +1,25 @@
+{
+  "data_type" : 5,
+  "default_value" : 0.0,
+  "description" : {
+    "en" : "Bonus applied to all NPCs in the same group. Used by the NPCGroupShieldAssist effect. Negative values is a bonus so e.g. -20 is a 20% bonus"
+  },
+  "display_name" : {
+    "de" : "Schildwiderstand für NPC-Gruppen",
+    "en" : "NPC group shield resistance bonus",
+    "es" : "Bonificación de resistencia de escudo del grupo PNJ",
+    "fr" : "Bonus de résistance de bouclier de groupe PNJ",
+    "ja" : "NPC グループシールドレジスタンスボーナス",
+    "ko" : "NPC 그룹 실드 저항 보너스",
+    "ru" : "Влияние на сопротивляемость щитов группы NPC",
+    "zh" : "NPC群体护盾抗性加成"
+  },
+  "display_when_zero" : false,
+  "high_is_good" : true,
+  "name" : "entityGroupShieldResistanceBonus",
+  "published" : true,
+  "stackable" : true,
+  "unit_id" : 109,
+  "category_id" : 20,
+  "attribute_id" : 1671
+}

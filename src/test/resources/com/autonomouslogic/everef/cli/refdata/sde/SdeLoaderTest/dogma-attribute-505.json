@@ -1,0 +1,26 @@
+{
+  "data_type" : 5,
+  "default_value" : 8000.0,
+  "description" : {
+    "en" : ""
+  },
+  "display_name" : {
+    "de" : "Laufzeit",
+    "en" : "Duration",
+    "es" : "Duración",
+    "fr" : "Durée",
+    "ja" : "起動時間",
+    "ko" : "지속시간",
+    "ru" : "Время цикла",
+    "zh" : "单次运转时间"
+  },
+  "display_when_zero" : false,
+  "high_is_good" : true,
+  "icon_id" : 1392,
+  "name" : "warpScrambleDuration",
+  "published" : true,
+  "stackable" : true,
+  "unit_id" : 3,
+  "category_id" : 27,
+  "attribute_id" : 505
+}
