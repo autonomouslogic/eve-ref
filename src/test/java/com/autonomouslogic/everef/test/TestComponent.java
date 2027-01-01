@@ -29,6 +29,7 @@ import com.autonomouslogic.everef.cli.refdata.ObjectMergerTest;
 import com.autonomouslogic.everef.cli.refdata.TransformUtilTest;
 import com.autonomouslogic.everef.cli.refdata.esi.EsiLoaderTest;
 import com.autonomouslogic.everef.cli.refdata.hoboleaks.HoboleaksLoaderTest;
+import com.autonomouslogic.everef.cli.refdata.post.MissingDogmaUnitsDecoratorTest;
 import com.autonomouslogic.everef.cli.refdata.sde.SdeLoaderTest;
 import com.autonomouslogic.everef.cli.structures.ScrapeStructuresTest;
 import com.autonomouslogic.everef.db.DbAdapterTest;
@@ -108,6 +109,8 @@ public interface TestComponent {
 	void inject(MarketHistoryDaoTest test);
 
 	void inject(MarketHistoryEntryTest test);
+
+	void inject(MissingDogmaUnitsDecoratorTest test);
 
 	void inject(MVStoreTest test);
 
