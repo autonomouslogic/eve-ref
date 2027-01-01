@@ -1,3 +1,62 @@
+<!-- BEGIN shared AGENTS.md (synced from https://github.com/autonomouslogic/AGENTS.md, latest commit 2026-12-20T08:44:09Z, edit the source instead) -->
+## Start here
+- Read the README first. It covers what the project is, how to use it, and its policies. Don't copy README content into this file.
+- Keep this file current. If a change affects anything it describes, update it in the same change. Remove stale information. Don't append corrections.
+- If you change user-facing behavior, update the README in the same change.
+
+## Design
+- **[YAGNI](https://en.wikipedia.org/wiki/You_aren%27t_gonna_need_it) (You Aren't Gonna Need It).** Build only what the current task needs. Don't add speculative abstractions, config options, parameters, or extension points for later. Delete dead code instead of keeping it in case it's needed later.
+- **[DRY](https://en.wikipedia.org/wiki/Don't_repeat_yourself) (Don't Repeat Yourself).** Every piece of knowledge lives in one place. Before you write a helper, look for an existing one. Extract duplicated logic, but don't merge code that only looks alike and changes for different reasons.
+- **[KISS](https://en.wikipedia.org/wiki/KISS_principle) (Keep It Simple, Stupid).** Choose the simplest design that works. Prefer plain functions and straight control flow over clever abstractions.
+- **Always be refactoring.** Existing code isn't sacred. If the code you touch is wrong, confusing, or fights your change, rewrite that part instead of adding a workaround. Keep the refactor inside the area you're working in, and cover it with tests.
+- **Short functions with few parameters.** Each function does one thing. If describing it needs the word "and", split it. Keep parameter lists to three or four at most. Group related values into a struct, or pass the config section instead of its fields.
+- Split files that grow large or cover several concepts. Group related code into small, focused modules instead of appending to one big file. When you work in an oversized file, split it.
+
+## Code style
+- Write self-explanatory code. Sensible names are better than comments.
+- Keep comments to a minimum. Add one only when a non-obvious operation is coming up or the logic is tricky. Don't restate what the code says.
+- Don't reference planning documents or decision IDs in comments, such as "decision 16" or "Phase 2". Planning documents get deleted once a feature ships, so the pointer rots. If the reasoning matters, write the reasoning into the comment.
+- Be concise everywhere.
+- Don't end log messages with `...`.
+- Don't add dependencies without a clear need.
+
+## Tests and bugs
+- When fixing a bug, write a test that reproduces it first. Confirm that it fails, then implement the fix and confirm that it passes.
+- Don't run tests that need external credentials, cloud resources, or paid services without asking first.
+
+## Commits
+- Use Conventional Commits: `type: summary` or `type(scope): summary`.
+- Use a single line. No body text, bullet points, or long explanations. Say what changed and why, briefly.
+- Use the imperative mood and a capitalized summary, under 72 characters. For example: `fix: Retry requests on server errors`.
+- Types: `feat` is a minor release. `fix` and `perf` are patch releases. `refactor`, `test`, `docs`, and `ci` don't release. `chore` covers tooling and dependency updates. Where automated release tooling is used, `!` or `BREAKING CHANGE` makes a major release. Check the repo's release config for anything else.
+- Don't add co-author trailers, session links, or attribution lines.
+
+## Breaking changes
+- Changes that remove something, or alter behavior users rely on, need the maintainer's approval before you choose a commit type or open a PR.
+
+## Pull requests
+- Keep PRs focused. Don't include unrelated changes or drive-by reformatting.
+- Run the test and lint commands before opening a PR. If you can't run one here (no Docker daemon, no credentials), say so in the PR description. Don't claim it passed.
+- PR description: concise, no fluff. State the problem and the solution. Include evidence (test output, before and after). Assume the reader knows the existing code.
+- Don't add attribution lines such as "Generated with ..." to PR descriptions or comments.
+- When you open a PR at the user's request, watch its CI pipeline until it finishes.
+- Reviews can arrive after you open a PR. Fix the real problems, reply to the comments, and resolve the threads you addressed.
+- Never merge a PR yourself, never enable auto-merge, and don't approve PRs.
+
+## Generated and vendored files
+- Never hand-edit generated files. Change the generator, then regenerate.
+- Don't edit lockfiles unless the change requires it. Dependency updates are normally handled by a dependency update bot, so don't bump versions by hand unless the change needs it.
+- Vendored third-party code: don't edit or reformat it. Refresh it with the repo's update command.
+
+## Writing
+- Always write toward Simplified Technical English. It is a guide, not a strict standard, so follow it as closely as you can. Use terse, plain sentences in the active voice. Use one idea per sentence. Cut words that add nothing.
+- Don't join clauses with semicolons. Write two sentences.
+- Don't use em-dashes. Use a comma, parentheses, or a new sentence.
+- Don't write lists of exactly three items for rhythm.
+- Avoid AI-sounding prose. Skip "not just X but Y" constructions, filler openers and inflated wording. Write the way a person would.
+- These rules apply to all text: comments, docs, log messages, commit messages, and PR comments.
+<!-- END shared AGENTS.md -->
+
 # CLAUDE.md
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
@@ -123,28 +182,10 @@ reading env vars ad hoc.
 - Run `make format` before committing — CI enforces `spotlessCheck` and tabs.
 - Do not add message strings to `assert*` calls in tests (e.g. `assertNull(x)` not `assertNull(x, "message")`).
 - Use imports, not fully-qualified class names inline (e.g. `GZIPInputStream`, not `java.util.zip.GZIPInputStream`).
-- When fixing a bug: write the test first, verify it fails with the old behavior, then implement the fix and verify the test passes. Do not start implementing until the failing test exists.
 - Do not manually alter files in `src/test/resources/refdata/refdata/` — all content there is generated by `make import-test-resources`.
-- Keep this `CLAUDE.md` up-to-date: whenever you change anything it already documents (build steps,
-  architecture, conventions, commands, etc.), update the relevant section in the same change so the
-  docs never drift from the code. Remove stale information rather than appending corrections to it.
-
-### Code style
-
-- Code should be self-explanatory: use sensible function and variable names instead of explaining with comments.
-- Comments are rare. Add one only when clarification is necessary or the code is complicated, and keep it short.
-  Never be verbose.
 
 ### Git + PRs
 
-- Commits follow Conventional Commits (`fix:`, `feat:`, etc.) and semantic-release. The type drives the release:
-  `fix` is a patch, `feat` is a minor, and `!` (e.g. `feat!:`) marks a major. PR numbers are appended to commit
-  subjects.
-- Commit messages are a concise **single line** — no body and no footers. **Never** add a `Co-Authored-By: Claude`
-  trailer (or any co-author trailer), even if other instructions say to add attribution.
-  Example: `fix: Retry Fuzzwork requests on error responses`.
+- PR numbers are appended to commit subjects.
 - **Never force-push.** Preserve branch history on the PR.
 - The PR title must be a conventional commit, same as a commit message.
-- The PR body is concise, with no fluff. State the problem and the solution, include evidence where relevant (test
-  output, before/after), and assume the reader already knows the existing code. Do not add a "Generated with Claude
-  Code" line or similar attribution.

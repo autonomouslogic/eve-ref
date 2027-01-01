@@ -81,8 +81,8 @@ public class ScrapeHoboleaksTest {
 
 		assertTrue(requestPaths.contains("/tq/meta.json"));
 		assertTrue(requestPaths.contains("/tq/a.json"));
-		var uploaded = mockS3Adapter.getTestObject(
-				BUCKET_NAME, "base/hoboleaks-sde/hoboleaks-sde-latest.tar.xz", dataClient);
+		var uploaded =
+				mockS3Adapter.getTestObject(BUCKET_NAME, "base/hoboleaks-sde/hoboleaks-sde-latest.tar.xz", dataClient);
 		assertTrue(uploaded.isPresent());
 	}
 }
