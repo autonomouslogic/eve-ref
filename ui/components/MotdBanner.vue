@@ -50,8 +50,8 @@ const motd = computed(() => {
 	const date = new Date();
 	// const date = DateTime.fromISO("2025-12-04T14:00:00Z").toJSDate();
 	const monthOfYear = date.getUTCMonth() + 1;
-	const dayOfWeek = date.getUTCDay();
-	const hourOfDay = date.getUTCHours();
+	// const dayOfWeek = date.getUTCDay();
+	// const hourOfDay = date.getUTCHours();
 	const time = date.getTime();
 	const day = Math.floor(time / DAY);
 	const hour = Math.floor(time / HOUR);
@@ -133,16 +133,16 @@ const motd = computed(() => {
 		} as Motd;
 	}
 
-	// Giveaway.
-	const giveawayDay = FRIDAY;
-	const giveawayHour = 14;
-	if ((dayOfWeek == giveawayDay - 1 && hourOfDay >= giveawayHour) || (dayOfWeek == giveawayDay && hourOfDay < giveawayHour)) {
-		return {
-			text: "Win 3 Days of Omega and 50 PLEX every Friday",
-			url: "/giveaways",
-			urlText: "Giveaways"
-		} as Motd;
-	}
+	// Giveaway (disabled).
+	// const giveawayDay = FRIDAY;
+	// const giveawayHour = 14;
+	// if ((dayOfWeek == giveawayDay - 1 && hourOfDay >= giveawayHour) || (dayOfWeek == giveawayDay && hourOfDay < giveawayHour)) {
+	// 	return {
+	// 		text: "Win 3 Days of Omega and 50 PLEX every Friday",
+	// 		url: "/giveaways",
+	// 		urlText: "Giveaways"
+	// 	} as Motd;
+	// }
 
 	if (day % 3 == 0) {
 		return null;
