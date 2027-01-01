@@ -4,10 +4,13 @@ import {ABSOLUTE_PERCENT, INVERSE_ABSOLUTE_PERCENT, INVERSE_MODIFIER_PERCENT, ME
 
 describe("toDisplayValue", () => {
 	it.each([
+		// From SDE dogma: Used for resistance. 0.0 = 100% 1.0 = 0%
 		[INVERSE_ABSOLUTE_PERCENT, 0.0, 1.0],
 		[INVERSE_ABSOLUTE_PERCENT, 1.0, 0.0],
+		// From SDE dogma: Used to modify damage resistance. Damage resistance bonus. 0.1 = 90% 0.9 = 10%
+		[INVERSE_MODIFIER_PERCENT, 0.1, 0.9],
 		[INVERSE_MODIFIER_PERCENT, 0.9, 0.1],
-		[INVERSE_MODIFIER_PERCENT, 1.1, -0.1],
+		[INVERSE_MODIFIER_PERCENT, 1.1, -0.1], // from in-game Small Processor Overclocking Unit II
 	])("inverts unit %i value %f to %f", (unitId: number, value: number, expected: number) => {
 		expect(toDisplayValue(unitId, value)).toBeCloseTo(expected);
 	});
