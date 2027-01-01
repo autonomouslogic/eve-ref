@@ -144,8 +144,10 @@ public class ContractAbyssalFetcher {
 	}
 
 	private boolean isItemNotSeen(ObjectNode item) {
-		long dynamicId = ContractsFileBuilder.DYNAMIC_ITEM_ID.apply(item);
-		return !dynamicItemsStore.containsKey(dynamicId);
+		var dynamicItem = dynamicItemsStore.get(ContractsFileBuilder.DYNAMIC_ITEM_ID.apply(item));
+		return dynamicItem == null
+				|| dynamicItem.get("contract_id").asLong()
+						!= item.get("contract_id").asLong();
 	}
 
 	private Completable resolveDynamicItem(long contractId, long typeId, long itemId) {
