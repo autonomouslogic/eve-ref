@@ -1,0 +1,25 @@
+{
+  "attribute_id" : 1675,
+  "default_value" : 0.0,
+  "description" : {
+    "en" : "Amount of propulsion jamming assist. Used by NPCGroupPropJamAssist. Negative values is a bonus so e.g. -20 is a 20% bonus"
+  },
+  "display_name" : {
+    "en" : "NPC group propulsion jamming bonus",
+    "de" : "Bonus bei Störmodulen für Antriebssysteme für NPC-Gruppen",
+    "es" : "Bonif. de perturbación de propulsión de grupo PNJ",
+    "fr" : "Bonus de brouillage de propulsion de groupe PNJ",
+    "ja" : "NPC グループ推進力ジャミングボーナス",
+    "ko" : "NPC 그룹 추진기 재밍 보너스",
+    "ru" : "Влияние на шанс ограничения подвижности группой NPC",
+    "zh" : "NPC群体推进干扰加成"
+  },
+  "high_is_good" : true,
+  "name" : "entityGroupPropJamBonus",
+  "published" : true,
+  "stackable" : true,
+  "unit_id" : 205,
+  "data_type" : 5,
+  "display_when_zero" : false,
+  "category_id" : 20
+}

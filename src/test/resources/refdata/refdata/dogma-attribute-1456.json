@@ -1,0 +1,18 @@
+{
+  "attribute_id" : 1456,
+  "default_value" : 0.25,
+  "description" : {
+    "en" : "How damaged does a teammate's armor need to be before it will be repaired.\r\n0.1 means: Must be below 90% armor to get repairs\r\n0.9 means: Must be below 10% armor to get repairs"
+  },
+  "display_name" : {
+    "en" : ""
+  },
+  "high_is_good" : true,
+  "name" : "npcRemoteArmorRepairThreshold",
+  "stackable" : true,
+  "unit_id" : 127,
+  "data_type" : 5,
+  "display_when_zero" : false,
+  "published" : false,
+  "category_id" : 20
+}

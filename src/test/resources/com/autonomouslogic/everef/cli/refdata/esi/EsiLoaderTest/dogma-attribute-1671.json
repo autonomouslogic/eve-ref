@@ -1,0 +1,15 @@
+{
+  "attribute_id" : 1671,
+  "default_value" : 0,
+  "description" : {
+    "en" : "Bonus applied to all NPCs in the same group. Used by the NPCGroupShieldAssist effect. Negative values is a bonus so e.g. -20 is a 20% bonus"
+  },
+  "display_name" : {
+    "en" : "NPC group shield resistance bonus"
+  },
+  "high_is_good" : true,
+  "name" : "entityGroupShieldResistanceBonus",
+  "published" : true,
+  "stackable" : true,
+  "unit_id" : 109
+}

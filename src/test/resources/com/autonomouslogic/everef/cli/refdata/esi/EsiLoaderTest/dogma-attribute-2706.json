@@ -1,0 +1,14 @@
+{
+  "attribute_id" : 2706,
+  "default_value" : 1,
+  "description" : {
+    "en" : "Decay time for asteroid created from moon spew"
+  },
+  "display_name" : {
+    "en" : "Moon Asteroid Decay Time"
+  },
+  "high_is_good" : true,
+  "name" : "moonAsteroidDecayTimeMultiplier",
+  "stackable" : true,
+  "unit_id" : 3
+}

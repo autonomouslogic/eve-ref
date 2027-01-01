@@ -1,0 +1,14 @@
+{
+  "attribute_id" : 2534,
+  "default_value" : 0,
+  "description" : {
+    "en" : ""
+  },
+  "display_name" : {
+    "en" : ""
+  },
+  "high_is_good" : true,
+  "name" : "behaviorECMDischarge",
+  "stackable" : true,
+  "unit_id" : 1
+}

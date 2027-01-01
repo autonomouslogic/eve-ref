@@ -216,13 +216,11 @@ This table show the available data and where to get it.
   Since it's not possible to merge arrays in a predictable way while preventing data duplication, keyed objects are preferred.
 * Names and descriptions will use a language map like the SDE, rather than multiple endpoints/files like the ESI.
 
-## Corrections (TBD)
+## Corrections
 
-It would be possible to maintain a series of corrections and additions to the data.
-For instance, there are Dogma attributes which have no categories and these could be added.
-There are also cases where Dogma values are stored "incorrectly". For instance, sometimes the number 10% is stored as `10.0` and other times as `0.1`,
-even though the unit for the attribute is "percentage".
-These could be corrected.
+The SDE sets the wrong unit on some dogma attributes.
+EVE Ref overrides the unit for these attributes in the reference data, so their `unit_id` differs from the SDE and ESI.
+The build logs a warning when the SDE unit changes, so a fix from CCP shows up.
 
-* Pro: The data is more accurate, consistent, and useful.
-* Con: The data isn't a direct copy of the SDE or ESI.
+The website also shows some dogma values in a different unit or format.
+These display corrections do not change the reference data, so the API returns the SDE value.

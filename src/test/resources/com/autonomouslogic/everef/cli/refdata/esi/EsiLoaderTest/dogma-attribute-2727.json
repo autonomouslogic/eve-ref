@@ -1,0 +1,14 @@
+{
+  "attribute_id" : 2727,
+  "default_value" : 16255,
+  "description" : {
+    "en" : "max visual size for asteroids to fit moon chunk"
+  },
+  "display_name" : {
+    "en" : ""
+  },
+  "high_is_good" : true,
+  "name" : "asteroidMaxRadius ",
+  "stackable" : true,
+  "unit_id" : 9
+}

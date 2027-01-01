@@ -1,0 +1,19 @@
+{
+  "data_type" : 5,
+  "default_value" : 1.0,
+  "description" : {
+    "en" : "Amount of time taken to fully recharge the capacitor.\r\nThis is a HIDDEN postAssignment Attribute - We need to do some bad things to get a 0.88x multiplier to be a 0.64x multiplier. This seemed to be the cleanest way without dividing the number by 1.375 or making a new dogma attribute with postPercentage that wouldn't be as strong. This is probably the easiest way to not confuse future game designers and balancers"
+  },
+  "display_name" : {
+    "en" : "Capacitor recharge rate bonus"
+  },
+  "display_when_zero" : false,
+  "high_is_good" : false,
+  "icon_id" : 1400,
+  "name" : "ModuleAberrantCapacitorRechargeRatePostAssignmentHidden",
+  "published" : false,
+  "stackable" : true,
+  "unit_id" : 111,
+  "category_id" : 5,
+  "attribute_id" : 6557
+}

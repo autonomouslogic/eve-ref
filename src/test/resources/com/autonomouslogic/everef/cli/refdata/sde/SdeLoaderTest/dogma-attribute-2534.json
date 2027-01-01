@@ -1,0 +1,15 @@
+{
+  "data_type" : 5,
+  "default_value" : 0.0,
+  "description" : {
+    "en" : ""
+  },
+  "display_when_zero" : false,
+  "high_is_good" : true,
+  "name" : "behaviorECMDischarge",
+  "published" : false,
+  "stackable" : true,
+  "unit_id" : 1,
+  "category_id" : 42,
+  "attribute_id" : 2534
+}

@@ -1,0 +1,25 @@
+{
+  "data_type" : 5,
+  "default_value" : 1.0,
+  "description" : {
+    "en" : "Decay time for asteroid created from moon spew"
+  },
+  "display_name" : {
+    "de" : "Verfallzeit des Mondasteroiden",
+    "en" : "Moon Asteroid Decay Time",
+    "es" : "Velocidad de descomposición de asteroides lunares",
+    "fr" : "Durée d'effritement des astéroïdes lunaires",
+    "ja" : "衛星アステロイド崩壊時間",
+    "ko" : "위성 소행성 풍화 시간",
+    "ru" : "Время распада астероидов",
+    "zh" : "卫星小行星衰减时间"
+  },
+  "display_when_zero" : false,
+  "high_is_good" : true,
+  "name" : "moonAsteroidDecayTimeMultiplier",
+  "published" : false,
+  "stackable" : true,
+  "unit_id" : 3,
+  "category_id" : 4,
+  "attribute_id" : 2706
+}

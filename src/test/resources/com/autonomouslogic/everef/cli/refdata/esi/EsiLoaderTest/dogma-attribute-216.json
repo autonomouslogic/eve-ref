@@ -1,0 +1,16 @@
+{
+  "attribute_id" : 216,
+  "default_value" : 0,
+  "description" : {
+    "en" : "Scales the capacitor need for fitted modules."
+  },
+  "display_name" : {
+    "en" : "Capacitor Need Multiplier"
+  },
+  "high_is_good" : true,
+  "icon_id" : 1400,
+  "name" : "capacitorNeedMultiplier",
+  "published" : true,
+  "stackable" : true,
+  "unit_id" : 105
+}

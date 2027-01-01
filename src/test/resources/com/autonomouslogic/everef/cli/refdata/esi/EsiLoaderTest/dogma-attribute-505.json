@@ -1,0 +1,16 @@
+{
+  "attribute_id" : 505,
+  "default_value" : 8000,
+  "description" : {
+    "en" : ""
+  },
+  "display_name" : {
+    "en" : "Duration"
+  },
+  "high_is_good" : true,
+  "icon_id" : 1392,
+  "name" : "warpScrambleDuration",
+  "published" : true,
+  "stackable" : true,
+  "unit_id" : 3
+}

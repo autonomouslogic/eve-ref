@@ -1,0 +1,15 @@
+{
+  "data_type" : 5,
+  "default_value" : 1.0,
+  "description" : {
+    "en" : "the chance of the NPC remote reapiring it's comrads."
+  },
+  "display_when_zero" : false,
+  "high_is_good" : true,
+  "name" : "npcRemoteArmorRepairChance",
+  "published" : false,
+  "stackable" : true,
+  "unit_id" : 105,
+  "category_id" : 20,
+  "attribute_id" : 1453
+}
