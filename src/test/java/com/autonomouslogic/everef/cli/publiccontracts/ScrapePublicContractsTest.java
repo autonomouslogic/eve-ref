@@ -1144,6 +1144,7 @@ public class ScrapePublicContractsTest {
 		if ("auction".equals(contractType)) {
 			assertRequestPaths(
 					"/groups/1964",
+					"/groups/4820",
 					"/latest/contracts/public/10000001?datasource=tranquility&language=en&page=1",
 					"/latest/contracts/public/bids/1702?datasource=tranquility&language=en&page=1",
 					"/latest/contracts/public/items/1702?datasource=tranquility&language=en&page=1",
@@ -1155,6 +1156,7 @@ public class ScrapePublicContractsTest {
 		} else {
 			assertRequestPaths(
 					"/groups/1964",
+					"/groups/4820",
 					"/latest/contracts/public/10000001?datasource=tranquility&language=en&page=1",
 					"/latest/contracts/public/items/1702?datasource=tranquility&language=en&page=1",
 					"/meta_groups/15",
