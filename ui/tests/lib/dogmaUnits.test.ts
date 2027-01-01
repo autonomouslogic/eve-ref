@@ -1,5 +1,5 @@
 import {describe, expect, it} from "vitest";
-import {toDisplayValue} from "../../lib/dogmaUnits";
+import {toDisplayValue, toModifierPercent} from "../../lib/dogmaUnits";
 import {ABSOLUTE_PERCENT, INVERSE_ABSOLUTE_PERCENT, INVERSE_MODIFIER_PERCENT, METER} from "../../lib/unitConstants";
 
 describe("toDisplayValue", () => {
@@ -20,5 +20,16 @@ describe("toDisplayValue", () => {
 		[METER, 5],
 	])("leaves unit %i value %f unchanged", (unitId: number, value: number) => {
 		expect(toDisplayValue(unitId, value)).toEqual(value);
+	});
+});
+
+describe("toModifierPercent", () => {
+	it.each([
+		[0.75, -25],
+		[1.07, 7],
+		[1.0, 0],
+		[1.3, 30],
+	])("converts modifier %f to %f percent", (value: number, expected: number) => {
+		expect(toModifierPercent(value)).toBeCloseTo(expected);
 	});
 });

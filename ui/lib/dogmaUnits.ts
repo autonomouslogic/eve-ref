@@ -9,3 +9,7 @@ export function isInverseUnit(unitId: number | undefined): boolean {
 export function toDisplayValue(unitId: number | undefined, value: number): number {
 	return isInverseUnit(unitId) ? 1 - value : value;
 }
+
+export function toModifierPercent(value: number): number {
+	return (value - 1) * 100;
+}
