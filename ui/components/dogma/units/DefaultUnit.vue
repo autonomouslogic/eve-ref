@@ -50,7 +50,7 @@ const formatNumber = computed(() => {
 	<template v-if="displayUnit">
 		{{spacer}}
 		<template v-if="unit.displayName == 'm2'">m<sup>2</sup></template>
-		<template v-if="unit.displayName == 'm3'">m<sup>3</sup></template>
+		<template v-else-if="unit.displayName == 'm3'">m<sup>3</sup></template>
 		<template v-else>{{unit.displayName}}</template>
 	</template>
 </template>
