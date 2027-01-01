@@ -6,6 +6,7 @@ export const MILLISECONDS = 101;
 export const MEGAWATTS = 107;
 export const TERAFLOPS = 106;
 export const INVERSE_ABSOLUTE_PERCENT = 108;
+export const INVERSE_MODIFIER_PERCENT = 111;
 export const HITPOINTS = 113;
 export const GIGAJOULE = 114;
 export const GROUP_ID = 115;

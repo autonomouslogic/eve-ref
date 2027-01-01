@@ -6,7 +6,7 @@ import Sizeclass from "~/components/dogma/units/Sizeclass.vue";
 import DefaultUnit from "~/components/dogma/units/DefaultUnit.vue";
 import AbsolutePercent from "~/components/dogma/units/AbsolutePercent.vue";
 import TypeLink from "~/components/helpers/TypeLink.vue";
-import AbsoluteInveresePercent from "~/components/dogma/units/AbsoluteInveresePercent.vue";
+import {isInverseUnit, toDisplayValue} from "~/lib/dogmaUnits";
 import Duration from "~/components/dogma/units/Duration.vue";
 import {
 	ABSOLUTE_PERCENT,
@@ -15,7 +15,6 @@ import {
 	DATETIME,
 	GROUP_ID,
 	HOURS,
-	INVERSE_ABSOLUTE_PERCENT,
 	MILLISECONDS,
 	MONEY,
 	SECOND,
@@ -42,7 +41,7 @@ const unit = await refdataApi.getUnit({unitId: props.unitId});
 		<AttibuteId v-if="unit.unitId == ATTRIBUTE_ID" :value="value" />
 		<Sizeclass v-else-if="unit.unitId == SIZE_CLASS" :value="value" />
 		<AbsolutePercent v-else-if="unit.unitId == ABSOLUTE_PERCENT" :value="value" />
-		<AbsoluteInveresePercent v-else-if="unit.unitId == INVERSE_ABSOLUTE_PERCENT" :value="value" />
+		<AbsolutePercent v-else-if="isInverseUnit(unit.unitId)" :value="toDisplayValue(unit.unitId, value)" />
 		<Money v-else-if="unit.unitId == MONEY" :value="value" />
 		<GroupLink v-else-if="unit.unitId == GROUP_ID" :group-id="value" />
 		<TypeLink v-else-if="unit.unitId == TYPE_ID" :type-id="value" />
