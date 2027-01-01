@@ -1,0 +1,60 @@
+import {describe, expect, it} from "vitest";
+import {decimalsFor, toDisplayValue, toModifierPercent} from "../../lib/dogmaUnits";
+import {
+	ABSOLUTE_PERCENT,
+	HITPOINTS,
+	INVERSE_ABSOLUTE_PERCENT,
+	INVERSE_MODIFIER_PERCENT,
+	KILOGRAM,
+	MEGAWATTS,
+	METER,
+	MONEY
+} from "../../lib/unitConstants";
+
+describe("toDisplayValue", () => {
+	it.each([
+		// From SDE dogma: Used for resistance. 0.0 = 100% 1.0 = 0%
+		[INVERSE_ABSOLUTE_PERCENT, 0.0, 1.0],
+		[INVERSE_ABSOLUTE_PERCENT, 1.0, 0.0],
+		// From SDE dogma: Used to modify damage resistance. Damage resistance bonus. 0.1 = 90% 0.9 = 10%
+		[INVERSE_MODIFIER_PERCENT, 0.1, 0.9],
+		[INVERSE_MODIFIER_PERCENT, 0.9, 0.1],
+		[INVERSE_MODIFIER_PERCENT, 1.1, -0.1], // from in-game Small Processor Overclocking Unit II
+	])("inverts unit %i value %f to %f", (unitId: number, value: number, expected: number) => {
+		expect(toDisplayValue(unitId, value)).toBeCloseTo(expected);
+	});
+
+	it.each([
+		[ABSOLUTE_PERCENT, 0.5],
+		[METER, 5],
+	])("leaves unit %i value %f unchanged", (unitId: number, value: number) => {
+		expect(toDisplayValue(unitId, value)).toEqual(value);
+	});
+});
+
+describe("toModifierPercent", () => {
+	it.each([
+		[0.75, -25],
+		[1.07, 7],
+		[1.0, 0],
+		[1.3, 30],
+	])("converts modifier %f to %f percent", (value: number, expected: number) => {
+		expect(toModifierPercent(value)).toBeCloseTo(expected);
+	});
+});
+
+describe("decimalsFor", () => {
+	it.each([
+		[METER],
+		[KILOGRAM],
+		[HITPOINTS],
+		[MEGAWATTS],
+		[ABSOLUTE_PERCENT],
+	])("leaves unit %i unrestricted so fractions show", (unitId: number) => {
+		expect(decimalsFor(unitId)).toBeUndefined();
+	});
+
+	it("limits money to two decimals", () => {
+		expect(decimalsFor(MONEY)).toEqual(2);
+	});
+});

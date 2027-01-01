@@ -6,6 +6,7 @@ import {
     DECRYPTORS,
     DEPLOYABLE,
     DRONE,
+    ENTITY,
     IMPLANT,
     MODULE,
     SHIP,
@@ -24,13 +25,16 @@ import {
     PROPULSION_SUBSYSTEM, SALVAGER, SECURE_CARGO_CONTAINER, STRIP_MINER
 } from "~/lib/groupConstants";
 
-const categoryAttributeNames: { [key: string]: string[] } = {};
-categoryAttributeNames[SHIP] = [
+const shipAttributeNames = [
     "shieldCapacity", "armorHP", "hp",
     "powerOutput", "cpuOutput", "capacitorCapacity",
     "hiSlots", "medSlots", "lowSlots",
     "turretSlotsLeft", "launcherSlotsLeft"
 ];
+
+const categoryAttributeNames: { [key: string]: string[] } = {};
+categoryAttributeNames[SHIP] = shipAttributeNames;
+categoryAttributeNames[ENTITY] = shipAttributeNames;
 categoryAttributeNames[CHARGES] = [
     "chargeSize",
     "emDamage", "explosiveDamage", "kineticDamage", "thermalDamage",

@@ -4,6 +4,7 @@ import com.autonomouslogic.everef.esi.EsiHelper;
 import com.autonomouslogic.everef.esi.EsiUrl;
 import com.autonomouslogic.everef.esi.UniverseEsi;
 import com.autonomouslogic.everef.http.OkHttpWrapper;
+import com.autonomouslogic.everef.mvstore.JsonNodeMap;
 import com.autonomouslogic.everef.openapi.refdata.api.RefdataApi;
 import com.autonomouslogic.everef.openapi.refdata.invoker.ApiException;
 import com.autonomouslogic.everef.util.JsonUtil;
@@ -30,6 +31,7 @@ import tools.jackson.databind.node.ObjectNode;
 public class ContractAbyssalFetcher {
 	private static final long ABYSSAL_META_GROUP = 15;
 	private static final long MUTAPLASMID_GROUP = 1964;
+	private static final long MUTAPLASMID_BLUEPRINT_GROUP = 4820;
 
 	@Inject
 	protected EsiHelper esiHelper;
@@ -47,10 +49,10 @@ public class ContractAbyssalFetcher {
 	private Map<Long, JsonNode> dynamicItemsStore;
 
 	@Setter
-	private Map<String, JsonNode> dogmaEffectsStore;
+	private JsonNodeMap<String> dogmaEffectsStore;
 
 	@Setter
-	private Map<String, JsonNode> dogmaAttributesStore;
+	private JsonNodeMap<String> dogmaAttributesStore;
 
 	private List<Long> abyssalTypeIds;
 
@@ -144,11 +146,42 @@ public class ContractAbyssalFetcher {
 	}
 
 	private boolean isItemNotSeen(ObjectNode item) {
-		long dynamicId = ContractsFileBuilder.DYNAMIC_ITEM_ID.apply(item);
-		return !dynamicItemsStore.containsKey(dynamicId);
+		var dynamicItem = dynamicItemsStore.get(ContractsFileBuilder.DYNAMIC_ITEM_ID.apply(item));
+		return dynamicItem == null
+				|| dynamicItem.get("contract_id").asLong()
+						!= item.get("contract_id").asLong();
 	}
 
 	private Completable resolveDynamicItem(long contractId, long typeId, long itemId) {
+		if (dynamicItemsStore.containsKey(itemId)) {
+			return Completable.fromAction(() -> relinkDynamicItem(contractId, itemId));
+		}
+		return fetchDynamicItem(contractId, typeId, itemId);
+	}
+
+	/**
+	 * Dynamic attributes never change for an item ID, so a stored copy from another contract is reused.
+	 */
+	private void relinkDynamicItem(long contractId, long itemId) {
+		var dynamicItem = (ObjectNode) dynamicItemsStore.get(itemId);
+		dynamicItem.put("contract_id", contractId);
+		dynamicItemsStore.put(itemId, dynamicItem);
+		relinkDogmaSub(dogmaAttributesStore, contractId, itemId);
+		relinkDogmaSub(dogmaEffectsStore, contractId, itemId);
+	}
+
+	private void relinkDogmaSub(JsonNodeMap<String> store, long contractId, long itemId) {
+		var prefix = ContractsFileBuilder.dogmaKeyPrefix(itemId);
+		var entries = store.scanFrom(prefix)
+				.takeWhile(entry -> entry.getKey().startsWith(prefix))
+				.toList();
+		for (var entry : entries) {
+			((ObjectNode) entry.getValue()).put("contract_id", contractId);
+			store.put(entry.getKey(), entry.getValue());
+		}
+	}
+
+	private Completable fetchDynamicItem(long contractId, long typeId, long itemId) {
 		var esiUrl = EsiUrl.builder()
 				.urlPath(String.format("/dogma/dynamic/items/%s/%s/", typeId, itemId))
 				.build();
@@ -220,12 +253,16 @@ public class ContractAbyssalFetcher {
 		}
 		var allAbyssalTypeIds = refdataApi.getMetaGroup(ABYSSAL_META_GROUP).getTypeIds();
 		var mutaplasmidTypeIds = refdataApi.getGroup(MUTAPLASMID_GROUP).getTypeIds();
+		var mutaplasmidBlueprintTypeIds =
+				refdataApi.getGroup(MUTAPLASMID_BLUEPRINT_GROUP).getTypeIds();
 		abyssalTypeIds = allAbyssalTypeIds.stream()
 				.filter(id -> !mutaplasmidTypeIds.contains(id))
+				.filter(id -> !mutaplasmidBlueprintTypeIds.contains(id))
 				.toList();
 		log.trace(
-				"Loaded {} abyssal type IDs ({} mutaplasmids excluded)",
+				"Loaded {} abyssal type IDs ({} mutaplasmids and {} mutaplasmid blueprints excluded)",
 				abyssalTypeIds.size(),
-				mutaplasmidTypeIds.size());
+				mutaplasmidTypeIds.size(),
+				mutaplasmidBlueprintTypeIds.size());
 	}
 }

@@ -1,18 +1,8 @@
 <script setup lang="ts">
 import {type Unit} from "~/refdata-openapi";
 import FormattedNumber from "~/components/helpers/FormattedNumber.vue";
-import {
-	GIGAJOULE,
-	HARDPOINTS,
-	HITPOINTS,
-	KILOGRAM,
-	LEVEL,
-	MEGAWATTS,
-	METER,
-	MONEY,
-	POINTS,
-	TERAFLOPS
-} from "~/lib/unitConstants";
+import {HARDPOINTS, LEVEL} from "~/lib/unitConstants";
+import {decimalsFor} from "~/lib/dogmaUnits";
 
 const props = defineProps<{
 	value: number,
@@ -23,19 +13,6 @@ const noFormatUnitIds: number[] = [];
 const ignoreSuffixUnitIds = [
 	LEVEL,
 	HARDPOINTS,
-];
-const noDecimalUnitIds = [
-	METER,
-	KILOGRAM,
-	LEVEL,
-	POINTS,
-	TERAFLOPS,
-	GIGAJOULE,
-	HITPOINTS,
-	MEGAWATTS,
-];
-const twoDecimalUnitIds = [
-	MONEY,
 ];
 
 const displayName = computed(() => props.unit.displayName);
@@ -55,24 +32,7 @@ const displayUnit = computed(() => {
 	return props.unit?.displayName && !ignoreSuffixUnitIds.includes(unitId.value);
 });
 
-const decimals = computed(() => {
-	if (unitId.value === undefined) {
-		return undefined;
-	}
-	if (noDecimalUnitIds.includes(unitId.value)) {
-		return 0;
-	}
-	if (twoDecimalUnitIds.includes(unitId.value)) {
-		return 2;
-	}
-	return undefined;
-});
-const minDecimals = computed(() => {
-	return decimals.value;
-});
-const maxDecimals = computed(() => {
-	return decimals.value;
-});
+const decimals = computed(() => decimalsFor(unitId.value));
 const formatNumber = computed(() => {
 	if (unitId.value === undefined) {
 		return true;
@@ -84,13 +44,13 @@ const formatNumber = computed(() => {
 
 <template>
 	<template v-if="formatNumber">
-		<FormattedNumber :number="value" :min-decimals="minDecimals" :max-decimals="maxDecimals" />
+		<FormattedNumber :number="value" :min-decimals="decimals" :max-decimals="decimals" />
 	</template>
 	<template v-else>{{ value }}</template>
 	<template v-if="displayUnit">
 		{{spacer}}
 		<template v-if="unit.displayName == 'm2'">m<sup>2</sup></template>
-		<template v-if="unit.displayName == 'm3'">m<sup>3</sup></template>
+		<template v-else-if="unit.displayName == 'm3'">m<sup>3</sup></template>
 		<template v-else>{{unit.displayName}}</template>
 	</template>
 </template>

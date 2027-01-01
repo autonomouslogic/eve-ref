@@ -4,7 +4,8 @@ const props = defineProps<{
 	number: number | undefined,
 	decimals?: number | undefined,
 	minDecimals?: number | undefined,
-	maxDecimals?: number | undefined
+	maxDecimals?: number | undefined,
+	signed?: boolean
 }>();
 
 const realMinDecimals = computed(() => {
@@ -38,7 +39,8 @@ const formattedNumber = computed(() => typeof props.number === "number"
 	? new Intl.NumberFormat("en-US", {
 		minimumFractionDigits: realMinDecimals.value,
 		maximumFractionDigits: realMaxDecimals.value,
-		notation: notation.value
+		notation: notation.value,
+		signDisplay: props.signed ? "exceptZero" : "auto"
 	}).format(props.number)
 	: "?"
 );

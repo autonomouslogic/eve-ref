@@ -50,11 +50,18 @@ public class ContractsFileBuilder {
 	public static final Function<JsonNode, Long> DYNAMIC_ITEM_ID =
 			node -> node.get("item_id").asLong();
 	public static final Function<JsonNode, String> DOGMA_ATTRIBUTE_ID =
-			node -> FormatUtil.toHexString(node.get("item_id").asLong()) + "-"
+			node -> dogmaKeyPrefix(node.get("item_id").asLong())
 					+ FormatUtil.toHexString(node.get("attribute_id").asLong());
 	public static final Function<JsonNode, String> DOGMA_EFFECT_ID =
-			node -> FormatUtil.toHexString(node.get("item_id").asLong()) + "-"
+			node -> dogmaKeyPrefix(node.get("item_id").asLong())
 					+ FormatUtil.toHexString(node.get("effect_id").asLong());
+
+	/**
+	 * Shared by all dogma attribute and effect keys of an item.
+	 */
+	public static String dogmaKeyPrefix(long itemId) {
+		return FormatUtil.toHexString(itemId) + "-";
+	}
 
 	@Inject
 	protected TempFiles tempFiles;

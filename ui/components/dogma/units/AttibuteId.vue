@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import refdataApi from "~/refdata";
-import {tr} from "~/lib/translate";
+import {attributeDisplayName} from "~/lib/dogmaAttributeNames";
 
 const props = defineProps<{
 	value: number
@@ -9,9 +9,10 @@ const props = defineProps<{
 const {locale} = useI18n();
 
 const characterAttribute = await refdataApi.getDogmaAttribute({attributeId: props.value});
+const name = characterAttribute && attributeDisplayName(characterAttribute, locale.value);
 </script>
 
 <template>
-	<span v-if="characterAttribute?.displayName">{{ tr(characterAttribute.displayName, locale) }}</span>
+	<span v-if="name">{{ name }}</span>
 	<span v-else>(Unknown character attribute ID {{value}})</span>
 </template>
