@@ -2,6 +2,7 @@ import {
     BlueprintToJSON,
     type Bundle,
     Configuration,
+    DbuffToJSON,
     DogmaAttributeToJSON,
     type FetchAPI,
     IconToJSON,
@@ -62,6 +63,11 @@ function cacheBundleObj(bundle: Bundle): void {
         const group = bundle.metaGroups[groupId];
         const path = "/meta_groups/" + groupId;
         cache[path] = JSON.stringify(MetaGroupToJSON(group));
+    }
+    for (let dbuffId in bundle.dbuffs) {
+        const dbuff = bundle.dbuffs[dbuffId];
+        const path = "/dbuffs/" + dbuffId;
+        cache[path] = JSON.stringify(DbuffToJSON(dbuff));
     }
     for (let blueprintId in bundle.blueprints) {
         const blueprint = bundle.blueprints[blueprintId];

@@ -409,6 +409,7 @@ const cards: {[key: string]: any} = {
 			"dogmaAttributes":
 				[
 					"maxVelocity",
+					"baseWarpSpeed",
 					"warpSpeedMultiplier",
 					"agility",
 					"canJump",
@@ -567,16 +568,21 @@ const cards: {[key: string]: any} = {
 	"commandBurst":
 		{
 			"name": {"en": "Command Burst"},
+			"component": "commandBurst",
 			"dogmaAttributes":
 				[
 					"warfareBuff1ID",
 					"warfareBuff1Multiplier",
+					"warfareBuff1Value",
 					"warfareBuff2ID",
 					"warfareBuff2Multiplier",
+					"warfareBuff2Value",
 					"warfareBuff3ID",
 					"warfareBuff3Multiplier",
+					"warfareBuff3Value",
 					"warfareBuff4ID",
-					"warfareBuff4Multiplier"
+					"warfareBuff4Multiplier",
+					"warfareBuff4Value"
 				]
 		},
 	"fuel":
