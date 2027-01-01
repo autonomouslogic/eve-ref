@@ -1,6 +1,15 @@
 import {describe, expect, it} from "vitest";
-import {toDisplayValue} from "../../lib/dogmaUnits";
-import {ABSOLUTE_PERCENT, INVERSE_ABSOLUTE_PERCENT, INVERSE_MODIFIER_PERCENT, METER} from "../../lib/unitConstants";
+import {decimalsFor, toDisplayValue} from "../../lib/dogmaUnits";
+import {
+	ABSOLUTE_PERCENT,
+	HITPOINTS,
+	INVERSE_ABSOLUTE_PERCENT,
+	INVERSE_MODIFIER_PERCENT,
+	KILOGRAM,
+	MEGAWATTS,
+	METER,
+	MONEY
+} from "../../lib/unitConstants";
 
 describe("toDisplayValue", () => {
 	it.each([
@@ -20,5 +29,21 @@ describe("toDisplayValue", () => {
 		[METER, 5],
 	])("leaves unit %i value %f unchanged", (unitId: number, value: number) => {
 		expect(toDisplayValue(unitId, value)).toEqual(value);
+	});
+});
+
+describe("decimalsFor", () => {
+	it.each([
+		[METER],
+		[KILOGRAM],
+		[HITPOINTS],
+		[MEGAWATTS],
+		[ABSOLUTE_PERCENT],
+	])("leaves unit %i unrestricted so fractions show", (unitId: number) => {
+		expect(decimalsFor(unitId)).toBeUndefined();
+	});
+
+	it("limits money to two decimals", () => {
+		expect(decimalsFor(MONEY)).toEqual(2);
 	});
 });
