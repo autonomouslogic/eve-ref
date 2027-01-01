@@ -1,4 +1,4 @@
-import {INVERSE_ABSOLUTE_PERCENT, INVERSE_MODIFIER_PERCENT} from "./unitConstants";
+import {INVERSE_ABSOLUTE_PERCENT, INVERSE_MODIFIER_PERCENT, MONEY} from "./unitConstants";
 
 const inverseUnitIds = [INVERSE_ABSOLUTE_PERCENT, INVERSE_MODIFIER_PERCENT];
 
@@ -12,4 +12,8 @@ export function toDisplayValue(unitId: number | undefined, value: number): numbe
 
 export function toModifierPercent(value: number): number {
 	return (value - 1) * 100;
+}
+
+export function decimalsFor(unitId: number | undefined): number | undefined {
+	return unitId === MONEY ? 2 : undefined;
 }
