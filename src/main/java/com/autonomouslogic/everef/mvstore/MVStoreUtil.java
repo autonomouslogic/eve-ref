@@ -2,7 +2,6 @@ package com.autonomouslogic.everef.mvstore;
 
 import com.autonomouslogic.everef.config.Configs;
 import com.autonomouslogic.everef.util.TempFiles;
-import java.util.Map;
 import javax.inject.Inject;
 import javax.inject.Singleton;
 import lombok.NonNull;
@@ -10,7 +9,6 @@ import lombok.SneakyThrows;
 import lombok.extern.log4j.Log4j2;
 import org.h2.mvstore.MVMap;
 import org.h2.mvstore.MVStore;
-import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 @Singleton
@@ -47,7 +45,7 @@ public class MVStoreUtil {
 		return store;
 	}
 
-	public <K> Map<K, JsonNode> openJsonMap(@NonNull MVStore mvStore, @NonNull String name, @NonNull Class<K> keyType) {
+	public <K> JsonNodeMap<K> openJsonMap(@NonNull MVStore mvStore, @NonNull String name, @NonNull Class<K> keyType) {
 		MVMap<K, byte[]> map = mvStore.openMap(name);
 		return new JsonNodeMap<K>(map, jsonMapper);
 	}

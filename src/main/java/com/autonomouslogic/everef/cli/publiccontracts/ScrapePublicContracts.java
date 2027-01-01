@@ -5,6 +5,7 @@ import static com.autonomouslogic.everef.util.archive.ArchivePathFactories.PUBLI
 import com.autonomouslogic.everef.cli.Command;
 import com.autonomouslogic.everef.config.Configs;
 import com.autonomouslogic.everef.http.OkHttpWrapper;
+import com.autonomouslogic.everef.mvstore.JsonNodeMap;
 import com.autonomouslogic.everef.mvstore.MVStoreUtil;
 import com.autonomouslogic.everef.mvstore.MapRemover;
 import com.autonomouslogic.everef.s3.S3Util;
@@ -73,8 +74,8 @@ public class ScrapePublicContracts implements Command {
 	private Map<Long, JsonNode> itemsStore;
 	private Map<Long, JsonNode> bidsStore;
 	private Map<Long, JsonNode> dynamicItemsStore;
-	private Map<String, JsonNode> dogmaAttributesStore;
-	private Map<String, JsonNode> dogmaEffectsStore;
+	private JsonNodeMap<String> dogmaAttributesStore;
+	private JsonNodeMap<String> dogmaEffectsStore;
 
 	private ContractsScrapeMeta contractsScrapeMeta;
 	private final Set<Long> seenContractIds = Collections.newSetFromMap(new ConcurrentHashMap<>());

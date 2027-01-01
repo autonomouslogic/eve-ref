@@ -4,6 +4,7 @@ import com.autonomouslogic.everef.esi.EsiHelper;
 import com.autonomouslogic.everef.esi.EsiUrl;
 import com.autonomouslogic.everef.esi.UniverseEsi;
 import com.autonomouslogic.everef.http.OkHttpWrapper;
+import com.autonomouslogic.everef.mvstore.JsonNodeMap;
 import com.autonomouslogic.everef.openapi.refdata.api.RefdataApi;
 import com.autonomouslogic.everef.openapi.refdata.invoker.ApiException;
 import com.autonomouslogic.everef.util.JsonUtil;
@@ -47,10 +48,10 @@ public class ContractAbyssalFetcher {
 	private Map<Long, JsonNode> dynamicItemsStore;
 
 	@Setter
-	private Map<String, JsonNode> dogmaEffectsStore;
+	private JsonNodeMap<String> dogmaEffectsStore;
 
 	@Setter
-	private Map<String, JsonNode> dogmaAttributesStore;
+	private JsonNodeMap<String> dogmaAttributesStore;
 
 	private List<Long> abyssalTypeIds;
 
@@ -151,6 +152,35 @@ public class ContractAbyssalFetcher {
 	}
 
 	private Completable resolveDynamicItem(long contractId, long typeId, long itemId) {
+		if (dynamicItemsStore.containsKey(itemId)) {
+			return Completable.fromAction(() -> relinkDynamicItem(contractId, itemId));
+		}
+		return fetchDynamicItem(contractId, typeId, itemId);
+	}
+
+	/**
+	 * Dynamic attributes never change for an item ID, so a stored copy from another contract is reused.
+	 */
+	private void relinkDynamicItem(long contractId, long itemId) {
+		var dynamicItem = (ObjectNode) dynamicItemsStore.get(itemId);
+		dynamicItem.put("contract_id", contractId);
+		dynamicItemsStore.put(itemId, dynamicItem);
+		relinkDogmaSub(dogmaAttributesStore, contractId, itemId);
+		relinkDogmaSub(dogmaEffectsStore, contractId, itemId);
+	}
+
+	private void relinkDogmaSub(JsonNodeMap<String> store, long contractId, long itemId) {
+		var prefix = ContractsFileBuilder.dogmaKeyPrefix(itemId);
+		var entries = store.scanFrom(prefix)
+				.takeWhile(entry -> entry.getKey().startsWith(prefix))
+				.toList();
+		for (var entry : entries) {
+			((ObjectNode) entry.getValue()).put("contract_id", contractId);
+			store.put(entry.getKey(), entry.getValue());
+		}
+	}
+
+	private Completable fetchDynamicItem(long contractId, long typeId, long itemId) {
 		var esiUrl = EsiUrl.builder()
 				.urlPath(String.format("/dogma/dynamic/items/%s/%s/", typeId, itemId))
 				.build();
