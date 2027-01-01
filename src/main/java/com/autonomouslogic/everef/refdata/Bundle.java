@@ -41,6 +41,9 @@ public class Bundle {
 	@Schema(description = "A map of meta groups. The key is the group ID.")
 	Map<String, MetaGroup> metaGroups;
 
+	@Schema(description = "A map of dbuffs. The key is the dbuff ID.")
+	Map<String, Dbuff> dbuffs;
+
 	@Schema(description = "A map of blueprints. The key is the blueprint type ID.")
 	Map<String, Blueprint> blueprints;
 }

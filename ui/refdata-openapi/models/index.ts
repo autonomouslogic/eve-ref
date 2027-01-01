@@ -10,6 +10,8 @@ export * from './Color';
 export * from './Constellation';
 export * from './Coordinate';
 export * from './Coordinate2D';
+export * from './Dbuff';
+export * from './DbuffModifier';
 export * from './DogmaAttribute';
 export * from './DogmaEffect';
 export * from './DogmaTypeAttribute';

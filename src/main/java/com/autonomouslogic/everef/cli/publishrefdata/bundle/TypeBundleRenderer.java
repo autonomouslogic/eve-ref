@@ -36,6 +36,7 @@ public class TypeBundleRenderer extends BundleRenderer {
 		var categoriesJson = jsonMapper.createObjectNode();
 		var groupsJson = jsonMapper.createObjectNode();
 		var metaGroupsJson = jsonMapper.createObjectNode();
+		var dbuffsJson = jsonMapper.createObjectNode();
 
 		typesJson.set(Long.toString(typeId), typeJson);
 		bundleDogmaAttributes(type, attributesJson);
@@ -51,6 +52,7 @@ public class TypeBundleRenderer extends BundleRenderer {
 		bundleDogmaAttributesIcons(attributesJson, iconsJson);
 		bundleTypesMetaGroups(typesJson, metaGroupsJson);
 		bundleEngineeringRigs(type, typesJson, categoriesJson, groupsJson);
+		bundleDbuffs(type, dbuffsJson);
 
 		if (type.getMarketGroupId() != null) {
 			unitsJson.set("133", unitsMap.get(133L)); // ISK for the market price display.
@@ -79,6 +81,9 @@ public class TypeBundleRenderer extends BundleRenderer {
 		}
 		if (!metaGroupsJson.isEmpty()) {
 			bundleJson.set("meta_groups", metaGroupsJson);
+		}
+		if (!dbuffsJson.isEmpty()) {
+			bundleJson.set("dbuffs", dbuffsJson);
 		}
 
 		var path = refDataUtil.subPath("types", type.getTypeId()) + "/bundle";

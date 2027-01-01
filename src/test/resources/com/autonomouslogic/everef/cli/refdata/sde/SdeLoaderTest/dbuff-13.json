@@ -1,0 +1,26 @@
+{
+  "aggregate_mode" : "Minimum",
+  "developer_description" : "Armor Burst: Armor Energizing: Armor Resistance",
+  "display_name" : {
+    "de" : "Panzerungsresistenzbonus",
+    "en" : "Armor Resistance Bonus",
+    "es" : "Bonificación de resistencia de blindaje",
+    "fr" : "Bonus aux résistances de blindage",
+    "ja" : "アーマー耐性ボーナス",
+    "ko" : "장갑 저항력 보너스",
+    "ru" : "Влияние на сопротивляемость брони",
+    "zh" : "装甲抗性加成"
+  },
+  "item_modifiers" : [ {
+    "dogma_attribute_id" : 267
+  }, {
+    "dogma_attribute_id" : 268
+  }, {
+    "dogma_attribute_id" : 269
+  }, {
+    "dogma_attribute_id" : 270
+  } ],
+  "operation_name" : "PostPercent",
+  "show_output_value_in_ui" : "ShowInverted",
+  "dbuff_id" : 13
+}

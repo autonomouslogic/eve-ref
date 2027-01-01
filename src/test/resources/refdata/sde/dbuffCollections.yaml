@@ -1,0 +1,100 @@
+---
+"10":
+  aggregateMode: "Minimum"
+  developerDescription: "Shield Burst: Shield Harmonizing: Shield Resistance"
+  displayName:
+    de: "Schildresistenzbonus"
+    en: "Shield Resistance Bonus"
+    es: "Bonificación de resistencia de escudo"
+    fr: "Bonus aux résistances des boucliers"
+    ja: "シールドレジスタンスボーナス"
+    ko: "실드 저항력 보너스"
+    ru: "Влияние на сопротивляемость щитов"
+    zh: "护盾抗性加成"
+  itemModifiers:
+  - dogmaAttributeID: 271
+  - dogmaAttributeID: 272
+  - dogmaAttributeID: 273
+  - dogmaAttributeID: 274
+  operationName: "PostPercent"
+  showOutputValueInUI: "ShowInverted"
+"11":
+  aggregateMode: "Minimum"
+  developerDescription: "Shield Burst: Active Shielding: Repair Duration/Capacitor"
+  displayName:
+    de: "Schildreparaturmodule: Bonus auf Dauer & Energiespeicherverbrauch"
+    en: "Shield Repair Modules: Duration & Capacitor-use bonus"
+    es: "Módulos de reparación de escudo: Bonificación de duración y uso del condensador"
+    fr: "Bonus à la durée de cycle et à l'économie de capaciteur des modules de ré\
+      paration de boucliers"
+    ja: "シールドリペアモジュール： 持続時間とキャパシタ消費量にボーナス"
+    ko: "실드 수리 모듈: 수리 사이클 시간 및 캐패시터 사용량 보너스"
+    ru: "Влияние на цикл и потребление энергии модулями накачки щитов"
+    zh: "护盾维修装备：持续时间和电容消耗加成"
+  locationRequiredSkillModifiers:
+  - dogmaAttributeID: 6
+    skillID: 3416
+  - dogmaAttributeID: 6
+    skillID: 3422
+  - dogmaAttributeID: 6
+    skillID: 24571
+  - dogmaAttributeID: 73
+    skillID: 3416
+  - dogmaAttributeID: 73
+    skillID: 3422
+  - dogmaAttributeID: 73
+    skillID: 24571
+  operationName: "PostPercent"
+  showOutputValueInUI: "ShowNormal"
+"13":
+  aggregateMode: "Minimum"
+  developerDescription: "Armor Burst: Armor Energizing: Armor Resistance"
+  displayName:
+    de: "Panzerungsresistenzbonus"
+    en: "Armor Resistance Bonus"
+    es: "Bonificación de resistencia de blindaje"
+    fr: "Bonus aux résistances de blindage"
+    ja: "アーマー耐性ボーナス"
+    ko: "장갑 저항력 보너스"
+    ru: "Влияние на сопротивляемость брони"
+    zh: "装甲抗性加成"
+  itemModifiers:
+  - dogmaAttributeID: 267
+  - dogmaAttributeID: 268
+  - dogmaAttributeID: 269
+  - dogmaAttributeID: 270
+  operationName: "PostPercent"
+  showOutputValueInUI: "ShowInverted"
+"2468":
+  aggregateMode: "Maximum"
+  developerDescription: "Expedition Burst: Virus Coherence"
+  displayName:
+    de: "Kohärenzbonus des Analysegeräts"
+    en: "Analyzer Coherence Bonus"
+    es: "Bonificación de coherencia de analizador"
+    fr: "Bonus de résistance de l'analyseur"
+    ja: "アナライザーコヒーレンスボーナス"
+    ko: "분석기 결합도 보너스"
+    ru: "Прибавка к\_целостности вируса анализатора"
+    zh: "分析仪同步率加成"
+  locationGroupModifiers:
+  - dogmaAttributeID: 1909
+    groupID: 538
+  operationName: "ModAdd"
+  showOutputValueInUI: "ShowNormal"
+"2474":
+  aggregateMode: "Maximum"
+  developerDescription: "Mining Burst: Enhanced Mining Scanner"
+  displayName:
+    de: "Verbesserter Bergbauvermesser"
+    en: "Enhanced Mining Surveyor"
+    es: "Topógrafo minero mejorado"
+    fr: "Arpenteur d'extraction minière amélioré"
+    ja: "強化型採掘サーベイヤー"
+    ko: "향상된 채굴 탐사선"
+    ru: "Улучшенный считыватель сырья"
+    zh: "增强型采矿勘测仪"
+  itemModifiers:
+  - dogmaAttributeID: 5979
+  operationName: "PostAssignment"
+  showOutputValueInUI: "Hide"

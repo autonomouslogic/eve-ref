@@ -168,6 +168,8 @@ task referenceDataClientGenerate(type: org.openapitools.generator.gradle.plugin.
 			"Constellation": "com.autonomouslogic.everef.refdata.Constellation",
 			"Coordinate": "com.autonomouslogic.everef.refdata.Coordinate",
 			"Coordinate2D": "com.autonomouslogic.everef.refdata.Coordinate2D",
+			"Dbuff": "com.autonomouslogic.everef.refdata.Dbuff",
+			"DbuffModifier": "com.autonomouslogic.everef.refdata.DbuffModifier",
 			"DogmaAttribute": "com.autonomouslogic.everef.refdata.DogmaAttribute",
 			"DogmaEffect": "com.autonomouslogic.everef.refdata.DogmaEffect",
 			"DogmaTypeAttribute": "com.autonomouslogic.everef.refdata.DogmaTypeAttribute",

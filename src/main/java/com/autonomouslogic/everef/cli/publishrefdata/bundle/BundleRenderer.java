@@ -14,6 +14,7 @@ import com.autonomouslogic.everef.util.RefDataUtil;
 import com.autonomouslogic.everef.util.StreamUtil;
 import io.reactivex.rxjava3.core.Flowable;
 import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.regex.Pattern;
@@ -32,6 +33,7 @@ import tools.jackson.databind.node.ObjectNode;
 @Log4j2
 public abstract class BundleRenderer implements RefDataRenderer {
 	private static final Pattern showinfoPattern = Pattern.compile("showinfo:([0-9]+)");
+	private static final List<Long> DBUFF_ID_ATTRIBUTE_IDS = List.of(2468L, 2470L, 2472L, 2536L);
 
 	@Inject
 	protected JsonMapper jsonMapper;
@@ -74,6 +76,9 @@ public abstract class BundleRenderer implements RefDataRenderer {
 	@Getter
 	protected Map<Long, JsonNode> metaGroupsMap;
 
+	@Getter
+	protected Map<Long, JsonNode> dbuffsMap;
+
 	public final Flowable<Pair<String, JsonNode>> render() {
 		return Flowable.defer(() -> {
 			log.info("Rendering bundle: {}", getClass().getSimpleName());
@@ -86,6 +91,7 @@ public abstract class BundleRenderer implements RefDataRenderer {
 			groupsMap = mvStoreUtil.openJsonMap(dataStore, "groups", Long.class);
 			marketGroupsMap = mvStoreUtil.openJsonMap(dataStore, "market_groups", Long.class);
 			metaGroupsMap = mvStoreUtil.openJsonMap(dataStore, "meta_groups", Long.class);
+			dbuffsMap = mvStoreUtil.openJsonMap(dataStore, "dbuffs", Long.class);
 			return renderInternal();
 		});
 	}
@@ -102,6 +108,21 @@ public abstract class BundleRenderer implements RefDataRenderer {
 						attributesJson.set(Long.toString(typeAttr), attr);
 					}
 				});
+	}
+
+	protected void bundleDbuffs(InventoryType type, ObjectNode dbuffsJson) {
+		Optional.ofNullable(type.getDogmaAttributes()).stream()
+				.flatMap(e -> e.values().stream())
+				.filter(attr -> DBUFF_ID_ATTRIBUTE_IDS.contains(attr.getAttributeId()))
+				.filter(attr -> attr.getValue() != null && attr.getValue() != 0)
+				.forEach(attr -> bundleDbuff(attr.getValue().longValue(), dbuffsJson));
+	}
+
+	private void bundleDbuff(long dbuffId, ObjectNode dbuffsJson) {
+		var json = getDbuffsMap().get(dbuffId);
+		if (json != null) {
+			dbuffsJson.set(Long.toString(dbuffId), json);
+		}
 	}
 
 	protected void bundleVariations(InventoryType type, ObjectNode typesJson, ObjectNode attributesJson) {

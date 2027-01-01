@@ -1,0 +1,20 @@
+{
+  "aggregate_mode" : "Maximum",
+  "developer_description" : "Mining Burst: Enhanced Mining Scanner",
+  "display_name" : {
+    "de" : "Verbesserter Bergbauvermesser",
+    "en" : "Enhanced Mining Surveyor",
+    "es" : "Topógrafo minero mejorado",
+    "fr" : "Arpenteur d'extraction minière amélioré",
+    "ja" : "強化型採掘サーベイヤー",
+    "ko" : "향상된 채굴 탐사선",
+    "ru" : "Улучшенный считыватель сырья",
+    "zh" : "增强型采矿勘测仪"
+  },
+  "item_modifiers" : [ {
+    "dogma_attribute_id" : 5979
+  } ],
+  "operation_name" : "PostAssignment",
+  "show_output_value_in_ui" : "Hide",
+  "dbuff_id" : 2474
+}
