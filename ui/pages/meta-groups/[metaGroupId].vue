@@ -43,7 +43,7 @@ const typeIds = metaGroup.typeIds?.filter((typeId) => typeId !== undefined) || [
 						<ExternalLink :url="`https://ref-data.everef.net/meta_groups/${metaGroup.metaGroupId}`">Reference Data JSON</ExternalLink>
 					</li>
 					<li>
-						<ExternalLink :url="`https://sde.jita.space/latest/universe/metaGroups/${metaGroup.metaGroupId}`">SDE JSON</ExternalLink>
+						<ExternalLink :url="`https://sde.evetech.net/tranquility/latest/metaGroups/${metaGroup.metaGroupId}.json`">SDE JSON</ExternalLink>
 					</li>
 				</ul>
 			</CardWrapper>
