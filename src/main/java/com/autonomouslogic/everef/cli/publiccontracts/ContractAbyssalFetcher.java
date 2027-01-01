@@ -31,6 +31,7 @@ import tools.jackson.databind.node.ObjectNode;
 public class ContractAbyssalFetcher {
 	private static final long ABYSSAL_META_GROUP = 15;
 	private static final long MUTAPLASMID_GROUP = 1964;
+	private static final long MUTAPLASMID_BLUEPRINT_GROUP = 4820;
 
 	@Inject
 	protected EsiHelper esiHelper;
@@ -252,12 +253,16 @@ public class ContractAbyssalFetcher {
 		}
 		var allAbyssalTypeIds = refdataApi.getMetaGroup(ABYSSAL_META_GROUP).getTypeIds();
 		var mutaplasmidTypeIds = refdataApi.getGroup(MUTAPLASMID_GROUP).getTypeIds();
+		var mutaplasmidBlueprintTypeIds =
+				refdataApi.getGroup(MUTAPLASMID_BLUEPRINT_GROUP).getTypeIds();
 		abyssalTypeIds = allAbyssalTypeIds.stream()
 				.filter(id -> !mutaplasmidTypeIds.contains(id))
+				.filter(id -> !mutaplasmidBlueprintTypeIds.contains(id))
 				.toList();
 		log.trace(
-				"Loaded {} abyssal type IDs ({} mutaplasmids excluded)",
+				"Loaded {} abyssal type IDs ({} mutaplasmids and {} mutaplasmid blueprints excluded)",
 				abyssalTypeIds.size(),
-				mutaplasmidTypeIds.size());
+				mutaplasmidTypeIds.size(),
+				mutaplasmidBlueprintTypeIds.size());
 	}
 }
