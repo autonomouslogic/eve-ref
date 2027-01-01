@@ -104,9 +104,9 @@ const props = defineProps<{
 			</AttributeListItem>
 			<AttributeListItem>
 				<template v-slot:key>
-					<ExternalLink url="https://sde.jita.space/">SDE</ExternalLink>:
+					<ExternalLink url="https://sde.evetech.net/">SDE</ExternalLink>:
 				</template>
-				<ExternalLink :url="`https://sde.jita.space/latest/universe/types/${inventoryType.typeId}`">View JSON</ExternalLink>
+				<ExternalLink :url="`https://sde.evetech.net/tranquility/latest/types/${inventoryType.typeId}.json`">View JSON</ExternalLink>
 			</AttributeListItem>
 
 			<DogmaListItems :inventory-type="inventoryType" :dogma-attributes="dogmaAttributes" />
