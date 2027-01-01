@@ -10,6 +10,10 @@ export function toDisplayValue(unitId: number | undefined, value: number): numbe
 	return isInverseUnit(unitId) ? 1 - value : value;
 }
 
+export function toModifierPercent(value: number): number {
+	return (value - 1) * 100;
+}
+
 export function decimalsFor(unitId: number | undefined): number | undefined {
 	return unitId === MONEY ? 2 : undefined;
 }

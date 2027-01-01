@@ -6,19 +6,28 @@ import Sizeclass from "~/components/dogma/units/Sizeclass.vue";
 import DefaultUnit from "~/components/dogma/units/DefaultUnit.vue";
 import AbsolutePercent from "~/components/dogma/units/AbsolutePercent.vue";
 import TypeLink from "~/components/helpers/TypeLink.vue";
-import {isInverseUnit, toDisplayValue} from "~/lib/dogmaUnits";
+import {isInverseUnit, toDisplayValue, toModifierPercent} from "~/lib/dogmaUnits";
+import SignedNumber from "~/components/dogma/units/SignedNumber.vue";
+import SignedPercent from "~/components/dogma/units/SignedPercent.vue";
+import Slot from "~/components/dogma/units/Slot.vue";
+import Sex from "~/components/dogma/units/Sex.vue";
 import Duration from "~/components/dogma/units/Duration.vue";
 import {
 	ABSOLUTE_PERCENT,
 	ATTRIBUTE_ID,
+	BONUS,
 	BOOLEAN,
 	DATETIME,
 	GROUP_ID,
 	HOURS,
 	MILLISECONDS,
+	MODIFIER_PERCENT,
+	MODIFIER_REAL_PERCENT,
 	MONEY,
 	SECOND,
+	SEX,
 	SIZE_CLASS,
+	SLOT,
 	TRUE_TIME,
 	TYPE_ID
 } from "~/lib/unitConstants";
@@ -42,6 +51,11 @@ const unit = await refdataApi.getUnit({unitId: props.unitId});
 		<Sizeclass v-else-if="unit.unitId == SIZE_CLASS" :value="value" />
 		<AbsolutePercent v-else-if="unit.unitId == ABSOLUTE_PERCENT" :value="value" />
 		<AbsolutePercent v-else-if="isInverseUnit(unit.unitId)" :value="toDisplayValue(unit.unitId, value)" />
+		<SignedPercent v-else-if="unit.unitId == MODIFIER_PERCENT" :value="toModifierPercent(value)" />
+		<SignedPercent v-else-if="unit.unitId == MODIFIER_REAL_PERCENT" :value="value" />
+		<SignedNumber v-else-if="unit.unitId == BONUS" :value="value" />
+		<Slot v-else-if="unit.unitId == SLOT" :value="value" />
+		<Sex v-else-if="unit.unitId == SEX" :value="value" />
 		<Money v-else-if="unit.unitId == MONEY" :value="value" />
 		<GroupLink v-else-if="unit.unitId == GROUP_ID" :group-id="value" />
 		<TypeLink v-else-if="unit.unitId == TYPE_ID" :type-id="value" />
