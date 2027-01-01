@@ -230,6 +230,19 @@ public class PublishRefDataTest {
 							.build(),
 					path);
 		}
+		// Armor Energizing Charge
+		if (id == 42832) {
+			assertBundle(
+					ExpectedBundleIds.builder()
+							.typeIds(List.of(37150L, 37158L, 42832L, 42874L))
+							.attributeIds(List.of(162L, 182L, 183L, 277L, 278L))
+							.unitIds(List.of(1L, 133L))
+							.categoryIds(List.of(8L))
+							.groupIds(List.of(1774L))
+							.dbuffIds(List.of(13L))
+							.build(),
+					path);
+		}
 		// Standup XL-Set Structure and Component Manufacturing Efficiency I
 		if (id == 43704) {
 			assertBundle(
@@ -328,7 +341,8 @@ public class PublishRefDataTest {
 				"market_groups",
 				"categories",
 				"groups",
-				"meta_groups");
+				"meta_groups",
+				"dbuffs");
 		var unknownFields = Lists.newArrayList(actualItem.propertyNames()).stream()
 				.filter(o -> !knownBundleFields.contains(o))
 				.toList();
@@ -343,6 +357,7 @@ public class PublishRefDataTest {
 		assertExpectedBundleIds(expectedBundleIds.getCategoryIds(), actualItem, "categories", path);
 		assertExpectedBundleIds(expectedBundleIds.getGroupIds(), actualItem, "groups", path);
 		assertExpectedBundleIds(expectedBundleIds.getMetaGroupIds(), actualItem, "meta_groups", path);
+		assertExpectedBundleIds(expectedBundleIds.getDbuffIds(), actualItem, "dbuffs", path);
 
 		assertEquals(expectedBundle, actualItem);
 	}
@@ -371,6 +386,7 @@ public class PublishRefDataTest {
 		var categoryIds = expectedBundleIds.getCategoryIds();
 		var groupIds = expectedBundleIds.getGroupIds();
 		var metaGroupIds = expectedBundleIds.getMetaGroupIds();
+		var dbuffIds = expectedBundleIds.getDbuffIds();
 
 		var bundle = jsonMapper.createObjectNode();
 		if (typeIds != null && !typeIds.isEmpty()) {
@@ -443,6 +459,14 @@ public class PublishRefDataTest {
 				container.set(
 						Long.toString(id),
 						dataUtil.loadJsonResource(String.format("/refdata/refdata/meta-group-%s.json", id)));
+			}
+		}
+		if (dbuffIds != null && !dbuffIds.isEmpty()) {
+			var container = bundle.putObject("dbuffs");
+			for (long id : dbuffIds) {
+				container.set(
+						Long.toString(id),
+						dataUtil.loadJsonResource(String.format("/refdata/refdata/dbuff-%s.json", id)));
 			}
 		}
 		return bundle;
@@ -605,5 +629,8 @@ public class PublishRefDataTest {
 
 		@Singular
 		List<Long> metaGroupIds;
+
+		@Singular
+		List<Long> dbuffIds;
 	}
 }

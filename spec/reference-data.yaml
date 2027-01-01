@@ -225,6 +225,41 @@ paths:
           description: The constellation.
       tags:
       - refdata
+  /dbuffs:
+    get:
+      description: Get all dbuff IDs.
+      operationId: getAllDbuffs
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: integer
+                  format: int32
+          description: Dbuff IDs.
+      tags:
+      - refdata
+  /dbuffs/{dbuff_id}:
+    get:
+      operationId: getDbuff
+      parameters:
+      - in: path
+        name: dbuff_id
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Dbuff"
+          description: The dbuff.
+      tags:
+      - refdata
   /dogma_attributes:
     get:
       description: Get all dogma attribute IDs.
@@ -1244,6 +1279,11 @@ components:
           additionalProperties:
             $ref: "#/components/schemas/InventoryCategory"
           description: A map of inventory categories. The key is the category ID.
+        dbuffs:
+          type: object
+          additionalProperties:
+            $ref: "#/components/schemas/Dbuff"
+          description: A map of dbuffs. The key is the dbuff ID.
         dogma_attributes:
           type: object
           additionalProperties:
@@ -1342,6 +1382,56 @@ components:
           type: number
         "y":
           type: number
+    Dbuff:
+      type: object
+      description: "A dynamic buff, used by command bursts, charges and environment\
+        \ effects"
+      properties:
+        aggregate_mode:
+          type: string
+        dbuff_id:
+          type: integer
+          format: int64
+        developer_description:
+          type: string
+        display_name:
+          type: object
+          additionalProperties:
+            type: string
+        item_modifiers:
+          type: array
+          items:
+            $ref: "#/components/schemas/DbuffModifier"
+        location_group_modifiers:
+          type: array
+          items:
+            $ref: "#/components/schemas/DbuffModifier"
+        location_modifiers:
+          type: array
+          items:
+            $ref: "#/components/schemas/DbuffModifier"
+        location_required_skill_modifiers:
+          type: array
+          items:
+            $ref: "#/components/schemas/DbuffModifier"
+        operation_name:
+          type: string
+        show_output_value_in_ui:
+          type: string
+    DbuffModifier:
+      type: object
+      description: "A dogma attribute that a dbuff modifies, optionally limited to\
+        \ a skill or group"
+      properties:
+        dogma_attribute_id:
+          type: integer
+          format: int64
+        group_id:
+          type: integer
+          format: int64
+        skill_id:
+          type: integer
+          format: int64
     DogmaAttribute:
       type: object
       description: A map of dogma attributes. The key is the attribute ID.

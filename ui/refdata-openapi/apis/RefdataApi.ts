@@ -20,6 +20,7 @@ import type {
   Blueprint,
   Bundle,
   Constellation,
+  Dbuff,
   DogmaAttribute,
   DogmaEffect,
   Icon,
@@ -57,6 +58,8 @@ import {
     BundleToJSON,
     ConstellationFromJSON,
     ConstellationToJSON,
+    DbuffFromJSON,
+    DbuffToJSON,
     DogmaAttributeFromJSON,
     DogmaAttributeToJSON,
     DogmaEffectFromJSON,
@@ -131,6 +134,10 @@ export interface GetCategoryBundleRequest {
 
 export interface GetConstellationRequest {
     constellationId: number;
+}
+
+export interface GetDbuffRequest {
+    dbuffId: number;
 }
 
 export interface GetDogmaAttributeRequest {
@@ -399,6 +406,32 @@ export class RefdataApi extends runtime.BaseAPI {
      */
     async getAllConstellations(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<Array<number>> {
         const response = await this.getAllConstellationsRaw(initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * Get all dbuff IDs.
+     */
+    async getAllDbuffsRaw(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<Array<number>>> {
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        const response = await this.request({
+            path: `/dbuffs`,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse<any>(response);
+    }
+
+    /**
+     * Get all dbuff IDs.
+     */
+    async getAllDbuffs(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<Array<number>> {
+        const response = await this.getAllDbuffsRaw(initOverrides);
         return await response.value();
     }
 
@@ -1165,6 +1198,34 @@ export class RefdataApi extends runtime.BaseAPI {
      */
     async getConstellation(requestParameters: GetConstellationRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<Constellation> {
         const response = await this.getConstellationRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     */
+    async getDbuffRaw(requestParameters: GetDbuffRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<Dbuff>> {
+        if (requestParameters.dbuffId === null || requestParameters.dbuffId === undefined) {
+            throw new runtime.RequiredError('dbuffId','Required parameter requestParameters.dbuffId was null or undefined when calling getDbuff.');
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        const response = await this.request({
+            path: `/dbuffs/{dbuff_id}`.replace(`{${"dbuff_id"}}`, encodeURIComponent(String(requestParameters.dbuffId))),
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response, (jsonValue) => DbuffFromJSON(jsonValue));
+    }
+
+    /**
+     */
+    async getDbuff(requestParameters: GetDbuffRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<Dbuff> {
+        const response = await this.getDbuffRaw(requestParameters, initOverrides);
         return await response.value();
     }
 

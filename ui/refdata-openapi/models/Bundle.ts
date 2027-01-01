@@ -19,6 +19,12 @@ import {
     BlueprintFromJSONTyped,
     BlueprintToJSON,
 } from './Blueprint';
+import type { Dbuff } from './Dbuff';
+import {
+    DbuffFromJSON,
+    DbuffFromJSONTyped,
+    DbuffToJSON,
+} from './Dbuff';
 import type { DogmaAttribute } from './DogmaAttribute';
 import {
     DogmaAttributeFromJSON,
@@ -93,6 +99,12 @@ export interface Bundle {
      */
     categories?: { [key: string]: InventoryCategory; };
     /**
+     * A map of dbuffs. The key is the dbuff ID.
+     * @type {{ [key: string]: Dbuff; }}
+     * @memberof Bundle
+     */
+    dbuffs?: { [key: string]: Dbuff; };
+    /**
      * A map of dogma attributes. The key is the attribute ID.
      * @type {{ [key: string]: DogmaAttribute; }}
      * @memberof Bundle
@@ -163,6 +175,7 @@ export function BundleFromJSONTyped(json: any, ignoreDiscriminator: boolean): Bu
         
         'blueprints': !exists(json, 'blueprints') ? undefined : (mapValues(json['blueprints'], BlueprintFromJSON)),
         'categories': !exists(json, 'categories') ? undefined : (mapValues(json['categories'], InventoryCategoryFromJSON)),
+        'dbuffs': !exists(json, 'dbuffs') ? undefined : (mapValues(json['dbuffs'], DbuffFromJSON)),
         'dogmaAttributes': !exists(json, 'dogma_attributes') ? undefined : (mapValues(json['dogma_attributes'], DogmaAttributeFromJSON)),
         'groups': !exists(json, 'groups') ? undefined : (mapValues(json['groups'], InventoryGroupFromJSON)),
         'icons': !exists(json, 'icons') ? undefined : (mapValues(json['icons'], IconFromJSON)),
@@ -185,6 +198,7 @@ export function BundleToJSON(value?: Bundle | null): any {
         
         'blueprints': value.blueprints === undefined ? undefined : (mapValues(value.blueprints, BlueprintToJSON)),
         'categories': value.categories === undefined ? undefined : (mapValues(value.categories, InventoryCategoryToJSON)),
+        'dbuffs': value.dbuffs === undefined ? undefined : (mapValues(value.dbuffs, DbuffToJSON)),
         'dogma_attributes': value.dogmaAttributes === undefined ? undefined : (mapValues(value.dogmaAttributes, DogmaAttributeToJSON)),
         'groups': value.groups === undefined ? undefined : (mapValues(value.groups, InventoryGroupToJSON)),
         'icons': value.icons === undefined ? undefined : (mapValues(value.icons, IconToJSON)),

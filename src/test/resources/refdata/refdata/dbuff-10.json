@@ -1,0 +1,26 @@
+{
+  "aggregate_mode" : "Minimum",
+  "developer_description" : "Shield Burst: Shield Harmonizing: Shield Resistance",
+  "display_name" : {
+    "de" : "Schildresistenzbonus",
+    "en" : "Shield Resistance Bonus",
+    "es" : "Bonificación de resistencia de escudo",
+    "fr" : "Bonus aux résistances des boucliers",
+    "ja" : "シールドレジスタンスボーナス",
+    "ko" : "실드 저항력 보너스",
+    "ru" : "Влияние на сопротивляемость щитов",
+    "zh" : "护盾抗性加成"
+  },
+  "item_modifiers" : [ {
+    "dogma_attribute_id" : 271
+  }, {
+    "dogma_attribute_id" : 272
+  }, {
+    "dogma_attribute_id" : 273
+  }, {
+    "dogma_attribute_id" : 274
+  } ],
+  "operation_name" : "PostPercent",
+  "show_output_value_in_ui" : "ShowInverted",
+  "dbuff_id" : 10
+}

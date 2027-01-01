@@ -342,6 +342,22 @@ metaGroups:
       - 2
       - 15
 
+dbuffs:
+  idField: dbuff_id
+  model: Dbuff
+  sde:
+    file: dbuffCollections.yaml
+    renames:
+      show_output_value_in_u_i: show_output_value_in_ui
+  test:
+    filePrefix: dbuff
+    ids:
+      - 10
+      - 11
+      - 13
+      - 2468
+      - 2474
+
 mutaplasmids:
   idField: type_id
   model: Mutaplasmid

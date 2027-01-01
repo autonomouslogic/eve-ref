@@ -15,6 +15,7 @@ import com.autonomouslogic.everef.refdata.AgentType;
 import com.autonomouslogic.everef.refdata.AsteroidBelt;
 import com.autonomouslogic.everef.refdata.Blueprint;
 import com.autonomouslogic.everef.refdata.Constellation;
+import com.autonomouslogic.everef.refdata.Dbuff;
 import com.autonomouslogic.everef.refdata.DogmaAttribute;
 import com.autonomouslogic.everef.refdata.DogmaEffect;
 import com.autonomouslogic.everef.refdata.Icon;
@@ -298,6 +299,9 @@ public class RefDataUtil {
 									break;
 								case "meta_groups":
 									putToLoadedRefData(refEntry, MetaGroup.class, loaded::putMetaGroup);
+									break;
+								case "dbuffs":
+									putToLoadedRefData(refEntry, Dbuff.class, loaded::putDbuff);
 									break;
 								case "mutaplasmids":
 									putToLoadedRefData(refEntry, Mutaplasmid.class, loaded::putMutaplasmid);

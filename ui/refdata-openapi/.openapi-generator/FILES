@@ -11,6 +11,8 @@ models/Color.ts
 models/Constellation.ts
 models/Coordinate.ts
 models/Coordinate2D.ts
+models/Dbuff.ts
+models/DbuffModifier.ts
 models/DogmaAttribute.ts
 models/DogmaEffect.ts
 models/DogmaTypeAttribute.ts

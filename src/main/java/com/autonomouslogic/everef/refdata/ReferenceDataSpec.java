@@ -296,6 +296,26 @@ public interface ReferenceDataSpec {
 	Mutaplasmid getMutaplasmid(@PathParam("mutaplasmid_type_id") long mutaplasmidTypeId);
 
 	@GET
+	@Path("/dbuffs")
+	@Operation(description = "Get all dbuff IDs.")
+	@ApiResponse(
+			responseCode = "200",
+			description = "Dbuff IDs.",
+			useReturnTypeSchema = true,
+			content = @Content(mediaType = "application/json"))
+	List<Integer> getAllDbuffs();
+
+	@GET
+	@Path("/dbuffs/{dbuff_id}")
+	@Operation
+	@ApiResponse(
+			responseCode = "200",
+			description = "The dbuff.",
+			useReturnTypeSchema = true,
+			content = @Content(mediaType = "application/json"))
+	Dbuff getDbuff(@PathParam("dbuff_id") long dbuffId);
+
+	@GET
 	@Path("/units")
 	@Operation(description = "Get all unit IDs.")
 	@ApiResponse(

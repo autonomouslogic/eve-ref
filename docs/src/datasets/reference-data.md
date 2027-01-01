@@ -26,6 +26,8 @@ Some example paths:
 * <https://ref-data.everef.net/categories/4>
 * <https://ref-data.everef.net/constellations>
 * <https://ref-data.everef.net/constellations/20000001>
+* <https://ref-data.everef.net/dbuffs>
+* <https://ref-data.everef.net/dbuffs/11>
 * <https://ref-data.everef.net/dogma_attributes>
 * <https://ref-data.everef.net/dogma_attributes/37>
 * <https://ref-data.everef.net/dogma_effects>
@@ -108,7 +110,7 @@ This table show the available data and where to get it.
 | Corporation activities        |                              | `corporationActivities.jsonl`               |                                |                                     |
 | Corporation role groups       |                              | `corporationRoleGroups.jsonl`               |                                |                                     |
 | Corporation roles             |                              | `corporationRoles.jsonl`                    |                                |                                     |
-| Dbuffs                        |                              | `dbuffCollections.jsonl`                    |                                | `dbuffs.json`                       |
+| Dbuffs                        | `/dbuffs`                    | `dbuffCollections.jsonl`                    |                                | `dbuffs.json`                       |
 | Dogma attributes              | `/dogma_attributes`          | `dogmaAttributes.jsonl`                     | `dogma/attributes.yaml`        | `localization_dgmattributes.json`   |
 | Dogma attributes categories   |                              | `dogmaAttributeCategories.jsonl`            |                                |                                     |
 | Dogma effects                 | `/dogma_effects`             | `dogmaEffects.jsonl`                        | `dogma/effects.yaml`           |                                     |

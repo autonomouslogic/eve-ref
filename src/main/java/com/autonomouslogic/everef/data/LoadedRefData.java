@@ -5,6 +5,7 @@ import com.autonomouslogic.everef.refdata.AgentType;
 import com.autonomouslogic.everef.refdata.AsteroidBelt;
 import com.autonomouslogic.everef.refdata.Blueprint;
 import com.autonomouslogic.everef.refdata.Constellation;
+import com.autonomouslogic.everef.refdata.Dbuff;
 import com.autonomouslogic.everef.refdata.DogmaAttribute;
 import com.autonomouslogic.everef.refdata.DogmaEffect;
 import com.autonomouslogic.everef.refdata.Icon;
@@ -58,6 +59,7 @@ public class LoadedRefData {
 	private final Map<Long, byte[]> dogmaAttributes;
 	private final Map<Long, byte[]> dogmaEffects;
 	private final Map<Long, byte[]> metaGroups;
+	private final Map<Long, byte[]> dbuffs;
 	private final Map<Long, byte[]> mutaplasmids;
 	private final Map<Long, byte[]> skills;
 	private final Map<Long, byte[]> units;
@@ -95,6 +97,7 @@ public class LoadedRefData {
 		dogmaAttributes = mvStore.openMap("dogmaAttributes");
 		dogmaEffects = mvStore.openMap("dogmaEffects");
 		metaGroups = mvStore.openMap("metaGroups");
+		dbuffs = mvStore.openMap("dbuffs");
 		mutaplasmids = mvStore.openMap("mutaplasmids");
 		skills = mvStore.openMap("skills");
 		units = mvStore.openMap("units");
@@ -169,6 +172,10 @@ public class LoadedRefData {
 
 	public MetaGroup getMetaGroup(long id) {
 		return get(id, metaGroups, MetaGroup.class);
+	}
+
+	public Dbuff getDbuff(long id) {
+		return get(id, dbuffs, Dbuff.class);
 	}
 
 	public Mutaplasmid getMutaplasmid(long id) {
@@ -285,6 +292,10 @@ public class LoadedRefData {
 		put(id, item, metaGroups);
 	}
 
+	public void putDbuff(long id, Dbuff item) {
+		put(id, item, dbuffs);
+	}
+
 	public void putMutaplasmid(long id, Mutaplasmid item) {
 		put(id, item, mutaplasmids);
 	}
@@ -397,6 +408,10 @@ public class LoadedRefData {
 
 	public Stream<Pair<Long, MetaGroup>> getAllMetaGroups() {
 		return stream(metaGroups, this::getMetaGroup);
+	}
+
+	public Stream<Pair<Long, Dbuff>> getAllDbuffs() {
+		return stream(dbuffs, this::getDbuff);
 	}
 
 	public Stream<Pair<Long, Mutaplasmid>> getAllMutaplasmids() {

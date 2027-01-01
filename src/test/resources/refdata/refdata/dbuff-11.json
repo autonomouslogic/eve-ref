@@ -1,0 +1,36 @@
+{
+  "aggregate_mode" : "Minimum",
+  "developer_description" : "Shield Burst: Active Shielding: Repair Duration/Capacitor",
+  "display_name" : {
+    "de" : "Schildreparaturmodule: Bonus auf Dauer & Energiespeicherverbrauch",
+    "en" : "Shield Repair Modules: Duration & Capacitor-use bonus",
+    "es" : "Módulos de reparación de escudo: Bonificación de duración y uso del condensador",
+    "fr" : "Bonus à la durée de cycle et à l'économie de capaciteur des modules de réparation de boucliers",
+    "ja" : "シールドリペアモジュール： 持続時間とキャパシタ消費量にボーナス",
+    "ko" : "실드 수리 모듈: 수리 사이클 시간 및 캐패시터 사용량 보너스",
+    "ru" : "Влияние на цикл и потребление энергии модулями накачки щитов",
+    "zh" : "护盾维修装备：持续时间和电容消耗加成"
+  },
+  "location_required_skill_modifiers" : [ {
+    "dogma_attribute_id" : 6,
+    "skill_id" : 3416
+  }, {
+    "dogma_attribute_id" : 6,
+    "skill_id" : 3422
+  }, {
+    "dogma_attribute_id" : 6,
+    "skill_id" : 24571
+  }, {
+    "dogma_attribute_id" : 73,
+    "skill_id" : 3416
+  }, {
+    "dogma_attribute_id" : 73,
+    "skill_id" : 3422
+  }, {
+    "dogma_attribute_id" : 73,
+    "skill_id" : 24571
+  } ],
+  "operation_name" : "PostPercent",
+  "show_output_value_in_ui" : "ShowNormal",
+  "dbuff_id" : 11
+}

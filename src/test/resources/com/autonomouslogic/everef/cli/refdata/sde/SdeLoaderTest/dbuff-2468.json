@@ -1,0 +1,21 @@
+{
+  "aggregate_mode" : "Maximum",
+  "developer_description" : "Expedition Burst: Virus Coherence",
+  "display_name" : {
+    "de" : "Kohärenzbonus des Analysegeräts",
+    "en" : "Analyzer Coherence Bonus",
+    "es" : "Bonificación de coherencia de analizador",
+    "fr" : "Bonus de résistance de l'analyseur",
+    "ja" : "アナライザーコヒーレンスボーナス",
+    "ko" : "분석기 결합도 보너스",
+    "ru" : "Прибавка к целостности вируса анализатора",
+    "zh" : "分析仪同步率加成"
+  },
+  "location_group_modifiers" : [ {
+    "dogma_attribute_id" : 1909,
+    "group_id" : 538
+  } ],
+  "operation_name" : "ModAdd",
+  "show_output_value_in_ui" : "ShowNormal",
+  "dbuff_id" : 2468
+}

@@ -19,6 +19,7 @@ import BlueprintMaterialResearchCard from "~/components/cards/BlueprintMaterialR
 import BlueprintTimeResearchCard from "~/components/cards/BlueprintTimeResearchCard.vue";
 import UsageCard from "~/components/cards/UsageCard.vue";
 import EngineeringRigCard from "~/components/cards/EngineeringRigCard.vue";
+import CommandBurstCard from "~/components/cards/CommandBurstCard.vue";
 
 const props = defineProps<{
 	inventoryType: InventoryType,
@@ -107,6 +108,10 @@ const props = defineProps<{
 		:inventory-type="inventoryType"
 		:dogma-attributes="dogmaAttributes" />
 	<EngineeringRigCard v-else-if="component == 'engineeringRig'"
+		:title="title"
+		:inventory-type="inventoryType"
+		:dogma-attributes="dogmaAttributes" />
+	<CommandBurstCard v-else-if="component == 'commandBurst'"
 		:title="title"
 		:inventory-type="inventoryType"
 		:dogma-attributes="dogmaAttributes" />
