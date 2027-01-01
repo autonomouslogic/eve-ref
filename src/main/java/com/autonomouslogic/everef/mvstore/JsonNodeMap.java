@@ -5,6 +5,10 @@ import java.util.AbstractSet;
 import java.util.Iterator;
 import java.util.Map;
 import java.util.Set;
+import java.util.Spliterator;
+import java.util.Spliterators;
+import java.util.stream.Stream;
+import java.util.stream.StreamSupport;
 import lombok.RequiredArgsConstructor;
 import lombok.SneakyThrows;
 import org.h2.mvstore.MVMap;
@@ -67,6 +71,15 @@ public class JsonNodeMap<K> extends AbstractMap<K, JsonNode> {
 			var bytes = jsonMapper.writeValueAsBytes(entry.getValue());
 			delegate.put(entry.getKey(), bytes);
 		}
+	}
+
+	/**
+	 * Streams the entries in key order, starting at the first key greater than or equal to {@code from}.
+	 */
+	public Stream<Entry<K, JsonNode>> scanFrom(K from) {
+		var keys = delegate.keyIterator(from);
+		return StreamSupport.stream(Spliterators.spliteratorUnknownSize(keys, Spliterator.ORDERED), false)
+				.<Entry<K, JsonNode>>map(key -> new SimpleEntry<>(key, get(key)));
 	}
 
 	@Override

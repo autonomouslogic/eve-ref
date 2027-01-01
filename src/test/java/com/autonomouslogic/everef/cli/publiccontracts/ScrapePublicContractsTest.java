@@ -1022,6 +1022,78 @@ public class ScrapePublicContractsTest {
 	}
 
 	/**
+	 * Existing archive has an abyssal item on contract A, with its dynamic data. The same item ID is
+	 * then listed on a new contract B, and contract A is no longer returned by the ESI. The item must
+	 * be fetched from the dogma endpoint for contract B, and its dynamic data must be saved under B.
+	 */
+	@ParameterizedTest
+	@ValueSource(strings = {"item_exchange", "auction"})
+	@SneakyThrows
+	void relistedDynamicItemFetchedForNewContract(String contractType) {
+		var typeId = 47804;
+		var itemA = abyssalItem(1700001, 1700001, typeId);
+		var itemB = abyssalItem(1702001, 1700001, typeId);
+		var contractA = contract(1700).put("type", contractType);
+		var contractB = contract(1702).put("type", contractType);
+		var metaGroupsJson = "{\"meta_group_id\":15,\"type_ids\":[" + typeId + "]}";
+
+		var existingContracts = expectedContracts(List.of(contractA), 10000001);
+		var existingItems = expectedItems(1700, List.of(itemA));
+		var existingDynamic = expectedDynamicItems(1700, 1700001);
+		var existingAttributes = expectedDynamicAttributes(1700, 1700001);
+		var existingEffects = expectedDynamicEffects(1700, 1700001);
+		var existingArchive = createExistingArchive(
+				existingContracts, existingItems, List.of(), existingDynamic, existingAttributes, existingEffects);
+
+		var d = dispatcher()
+				.withRegion(10000001)
+				.withContracts(10000001, contractsJson(List.of(contractB)))
+				.withItems(1702, itemsJson(List.of(itemB)))
+				.withDynamicItems(typeId, 1700001, dynamicItemJson())
+				.withType(typeId)
+				.withLatestArchive(existingArchive)
+				.withMetaGroups(metaGroupsJson);
+		if ("auction".equals(contractType)) {
+			d.withBids(1702, bidsJson(List.of()));
+		}
+		server.setDispatcher(d);
+		run();
+
+		assertEquals(expectedContracts(List.of(contractB), 10000001), records.get("contracts.csv"));
+		assertEquals(expectedItems(1702, List.of(itemB)), records.get("contract_items.csv"));
+		assertEquals(expectedDynamicItems(1702, 1700001), records.get("contract_dynamic_items.csv"));
+		assertEquals(
+				expectedDynamicAttributes(1702, 1700001), records.get("contract_dynamic_items_dogma_attributes.csv"));
+		assertEquals(expectedDynamicEffects(1702, 1700001), records.get("contract_dynamic_items_dogma_effects.csv"));
+		assertEquals(List.of(), records.get("contract_bids.csv"));
+		assertLatestFileMatches();
+		if ("auction".equals(contractType)) {
+			assertRequestPaths(
+					"/groups/1964",
+					"/latest/contracts/public/10000001?datasource=tranquility&language=en&page=1",
+					"/latest/contracts/public/bids/1702?datasource=tranquility&language=en&page=1",
+					"/latest/contracts/public/items/1702?datasource=tranquility&language=en&page=1",
+					"/meta_groups/15",
+					"/public-contracts/public-contracts-latest.v2.tar.bz2",
+					"/universe/regions/10000001/?datasource=tranquility",
+					"/universe/regions/?datasource=tranquility",
+					"/universe/types/47804/?datasource=tranquility");
+		} else {
+			assertRequestPaths(
+					"/groups/1964",
+					"/latest/contracts/public/10000001?datasource=tranquility&language=en&page=1",
+					"/latest/contracts/public/items/1702?datasource=tranquility&language=en&page=1",
+					"/meta_groups/15",
+					"/public-contracts/public-contracts-latest.v2.tar.bz2",
+					"/universe/regions/10000001/?datasource=tranquility",
+					"/universe/regions/?datasource=tranquility",
+					"/universe/types/47804/?datasource=tranquility");
+		}
+		assertDataIndex();
+		assertNull(sentryEvent.get());
+	}
+
+	/**
 	 * Existing archive has two contracts, each with an abyssal item. ESI returns only one contract.
 	 * The missing contract's dynamic item, attributes, and effects should be removed from the new
 	 * archive. Auction contracts always re-fetch bids for retained contracts.
