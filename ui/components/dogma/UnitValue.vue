@@ -16,6 +16,7 @@ import {
 	GROUP_ID,
 	HOURS,
 	INVERSE_ABSOLUTE_PERCENT,
+	INVERSE_MODIFIER_PERCENT,
 	MILLISECONDS,
 	MONEY,
 	SECOND,
@@ -42,7 +43,7 @@ const unit = await refdataApi.getUnit({unitId: props.unitId});
 		<AttibuteId v-if="unit.unitId == ATTRIBUTE_ID" :value="value" />
 		<Sizeclass v-else-if="unit.unitId == SIZE_CLASS" :value="value" />
 		<AbsolutePercent v-else-if="unit.unitId == ABSOLUTE_PERCENT" :value="value" />
-		<AbsoluteInveresePercent v-else-if="unit.unitId == INVERSE_ABSOLUTE_PERCENT" :value="value" />
+		<AbsoluteInveresePercent v-else-if="unit.unitId == INVERSE_ABSOLUTE_PERCENT || unit.unitId == INVERSE_MODIFIER_PERCENT" :value="value" />
 		<Money v-else-if="unit.unitId == MONEY" :value="value" />
 		<GroupLink v-else-if="unit.unitId == GROUP_ID" :group-id="value" />
 		<TypeLink v-else-if="unit.unitId == TYPE_ID" :type-id="value" />
