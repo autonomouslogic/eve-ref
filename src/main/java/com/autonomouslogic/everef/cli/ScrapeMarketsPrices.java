@@ -23,10 +23,7 @@ public class ScrapeMarketsPrices implements Command {
 		var scrapeTime = ZonedDateTime.now(ZoneOffset.UTC).truncatedTo(ChronoUnit.SECONDS);
 		log.info("Starting markets prices scrape");
 
-		genericHistoryScraper.fetchAndUpload(
-				"https://esi.evetech.net/latest/markets/prices/?datasource=tranquility",
-				ArchivePathFactories.MARKETS_PRICES,
-				scrapeTime);
+		genericHistoryScraper.fetchEsiAndUpload("/markets/prices/", ArchivePathFactories.MARKETS_PRICES, scrapeTime);
 
 		log.info("Completed markets prices scrape");
 	}

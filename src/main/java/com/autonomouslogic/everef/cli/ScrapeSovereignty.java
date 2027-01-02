@@ -23,18 +23,11 @@ public class ScrapeSovereignty implements Command {
 		var scrapeTime = ZonedDateTime.now(ZoneOffset.UTC).truncatedTo(ChronoUnit.SECONDS);
 		log.info("Starting sovereignty scrape");
 
-		genericHistoryScraper.fetchAndUpload(
-				"https://esi.evetech.net/latest/sovereignty/map/?datasource=tranquility",
-				ArchivePathFactories.SOVEREIGNTY_MAP,
-				scrapeTime);
-		genericHistoryScraper.fetchAndUpload(
-				"https://esi.evetech.net/latest/sovereignty/structures/?datasource=tranquility",
-				ArchivePathFactories.SOVEREIGNTY_STRUCTURES,
-				scrapeTime);
-		genericHistoryScraper.fetchAndUpload(
-				"https://esi.evetech.net/latest/sovereignty/campaigns/?datasource=tranquility",
-				ArchivePathFactories.SOVEREIGNTY_CAMPAIGNS,
-				scrapeTime);
+		genericHistoryScraper.fetchEsiAndUpload("/sovereignty/map/", ArchivePathFactories.SOVEREIGNTY_MAP, scrapeTime);
+		genericHistoryScraper.fetchEsiAndUpload(
+				"/sovereignty/structures/", ArchivePathFactories.SOVEREIGNTY_STRUCTURES, scrapeTime);
+		genericHistoryScraper.fetchEsiAndUpload(
+				"/sovereignty/campaigns/", ArchivePathFactories.SOVEREIGNTY_CAMPAIGNS, scrapeTime);
 
 		log.info("Completed sovereignty scrape");
 	}

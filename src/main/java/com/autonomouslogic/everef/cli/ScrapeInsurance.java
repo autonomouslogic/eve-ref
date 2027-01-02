@@ -23,10 +23,8 @@ public class ScrapeInsurance implements Command {
 		var scrapeTime = ZonedDateTime.now(ZoneOffset.UTC).truncatedTo(ChronoUnit.SECONDS);
 		log.info("Starting insurance scrape");
 
-		genericHistoryScraper.fetchAndUpload(
-				"https://esi.evetech.net/latest/insurance/prices/?datasource=tranquility",
-				ArchivePathFactories.INSURANCE_PRICES,
-				scrapeTime);
+		genericHistoryScraper.fetchEsiAndUpload(
+				"/insurance/prices/", ArchivePathFactories.INSURANCE_PRICES, scrapeTime);
 
 		log.info("Completed insurance scrape");
 	}

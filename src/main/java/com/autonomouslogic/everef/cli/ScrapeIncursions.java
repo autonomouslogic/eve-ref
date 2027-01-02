@@ -23,10 +23,7 @@ public class ScrapeIncursions implements Command {
 		var scrapeTime = ZonedDateTime.now(ZoneOffset.UTC).truncatedTo(ChronoUnit.SECONDS);
 		log.info("Starting incursions scrape");
 
-		genericHistoryScraper.fetchAndUpload(
-				"https://esi.evetech.net/latest/incursions/?datasource=tranquility",
-				ArchivePathFactories.INCURSIONS,
-				scrapeTime);
+		genericHistoryScraper.fetchEsiAndUpload("/incursions/", ArchivePathFactories.INCURSIONS, scrapeTime);
 
 		log.info("Completed incursions scrape");
 	}

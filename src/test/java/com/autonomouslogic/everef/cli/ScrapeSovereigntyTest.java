@@ -36,21 +36,19 @@ class ScrapeSovereigntyTest {
 		VirtualThreads.onVirtualThread(command::run);
 
 		verify(genericHistoryScraper, times(3))
-				.fetchAndUpload(anyString(), any(StandardArchivePathFactory.class), any(ZonedDateTime.class));
+				.fetchEsiAndUpload(anyString(), any(StandardArchivePathFactory.class), any(ZonedDateTime.class));
 
 		verify(genericHistoryScraper)
-				.fetchAndUpload(
-						eq("https://esi.evetech.net/latest/sovereignty/map/?datasource=tranquility"),
-						eq(ArchivePathFactories.SOVEREIGNTY_MAP),
-						any(ZonedDateTime.class));
+				.fetchEsiAndUpload(
+						eq("/sovereignty/map/"), eq(ArchivePathFactories.SOVEREIGNTY_MAP), any(ZonedDateTime.class));
 		verify(genericHistoryScraper)
-				.fetchAndUpload(
-						eq("https://esi.evetech.net/latest/sovereignty/structures/?datasource=tranquility"),
+				.fetchEsiAndUpload(
+						eq("/sovereignty/structures/"),
 						eq(ArchivePathFactories.SOVEREIGNTY_STRUCTURES),
 						any(ZonedDateTime.class));
 		verify(genericHistoryScraper)
-				.fetchAndUpload(
-						eq("https://esi.evetech.net/latest/sovereignty/campaigns/?datasource=tranquility"),
+				.fetchEsiAndUpload(
+						eq("/sovereignty/campaigns/"),
 						eq(ArchivePathFactories.SOVEREIGNTY_CAMPAIGNS),
 						any(ZonedDateTime.class));
 	}

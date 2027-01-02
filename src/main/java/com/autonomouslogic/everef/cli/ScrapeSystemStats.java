@@ -23,14 +23,10 @@ public class ScrapeSystemStats implements Command {
 		var scrapeTime = ZonedDateTime.now(ZoneOffset.UTC).truncatedTo(ChronoUnit.SECONDS);
 		log.info("Starting system stats scrape");
 
-		genericHistoryScraper.fetchAndUpload(
-				"https://esi.evetech.net/latest/universe/system_jumps/?datasource=tranquility",
-				ArchivePathFactories.SYSTEM_JUMPS,
-				scrapeTime);
-		genericHistoryScraper.fetchAndUpload(
-				"https://esi.evetech.net/latest/universe/system_kills/?datasource=tranquility",
-				ArchivePathFactories.SYSTEM_KILLS,
-				scrapeTime);
+		genericHistoryScraper.fetchEsiAndUpload(
+				"/universe/system_jumps/", ArchivePathFactories.SYSTEM_JUMPS, scrapeTime);
+		genericHistoryScraper.fetchEsiAndUpload(
+				"/universe/system_kills/", ArchivePathFactories.SYSTEM_KILLS, scrapeTime);
 
 		log.info("Completed system stats scrape");
 	}

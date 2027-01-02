@@ -1,6 +1,7 @@
 package com.autonomouslogic.everef.cli;
 
 import com.autonomouslogic.everef.config.Configs;
+import com.autonomouslogic.everef.esi.EsiUrl;
 import com.autonomouslogic.everef.http.OkHttpWrapper;
 import com.autonomouslogic.everef.s3.S3Util;
 import com.autonomouslogic.everef.url.S3Url;
@@ -29,6 +30,10 @@ public class GenericHistoryScraper {
 	protected OkHttpWrapper okHttpWrapper;
 
 	@Inject
+	@Named("esi")
+	protected OkHttpWrapper esiHttpWrapper;
+
+	@Inject
 	protected TempFiles tempFiles;
 
 	@Inject
@@ -55,6 +60,22 @@ public class GenericHistoryScraper {
 	}
 
 	/**
+	 * Fetches JSON from an ESI path through the ESI client, then validates, compresses and uploads it.
+	 *
+	 * @param urlPath the ESI path, such as {@code /universe/system_kills/}
+	 * @param pathFactory the factory for creating latest and archive paths
+	 * @param scrapeTime the timestamp to use for the archive path
+	 * @throws RuntimeException if any step fails (HTTP, JSON validation, or S3 upload)
+	 */
+	public void fetchEsiAndUpload(
+			@NonNull String urlPath,
+			@NonNull StandardArchivePathFactory pathFactory,
+			@NonNull ZonedDateTime scrapeTime) {
+		var url = EsiUrl.builder().urlPath(urlPath).language(null).build().toString();
+		fetchAndUpload(esiHttpWrapper, url, pathFactory, scrapeTime);
+	}
+
+	/**
 	 * Fetches JSON from a URL, validates it, compresses to .bz2, and uploads both latest
 	 * and archive versions to S3.
 	 *
@@ -63,14 +84,19 @@ public class GenericHistoryScraper {
 	 * @param scrapeTime the timestamp to use for the archive path
 	 * @throws RuntimeException if any step fails (HTTP, JSON validation, or S3 upload)
 	 */
-	@SneakyThrows
 	public void fetchAndUpload(
 			@NonNull String url, @NonNull StandardArchivePathFactory pathFactory, @NonNull ZonedDateTime scrapeTime) {
+		fetchAndUpload(okHttpWrapper, url, pathFactory, scrapeTime);
+	}
+
+	@SneakyThrows
+	private void fetchAndUpload(
+			OkHttpWrapper httpWrapper, String url, StandardArchivePathFactory pathFactory, ZonedDateTime scrapeTime) {
 		log.debug("Fetching JSON from {}", url);
 
 		// Download JSON to temporary file
 		var jsonFile = tempFiles.tempFile("scrape", ".json").toFile();
-		try (var response = okHttpWrapper.get(url)) {
+		try (var response = httpWrapper.get(url)) {
 			if (response.code() != 200) {
 				throw new RuntimeException(String.format("Failed to fetch %s: HTTP %d", url, response.code()));
 			}

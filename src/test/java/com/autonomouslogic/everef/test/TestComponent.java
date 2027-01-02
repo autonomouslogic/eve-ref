@@ -5,6 +5,7 @@ import com.autonomouslogic.everef.api.IndustryCostHandlerTest;
 import com.autonomouslogic.everef.api.SearchHandlerTest;
 import com.autonomouslogic.everef.cli.DataIndexTest;
 import com.autonomouslogic.everef.cli.FetchDonationsTest;
+import com.autonomouslogic.everef.cli.GenericHistoryScraperTest;
 import com.autonomouslogic.everef.cli.MockDataIndexModule;
 import com.autonomouslogic.everef.cli.ScrapeFreelanceJobsTest;
 import com.autonomouslogic.everef.cli.ScrapeHoboleaksTest;
@@ -94,6 +95,8 @@ public interface TestComponent {
 	void inject(ExplorerRegionTypeSourceTest test);
 
 	void inject(FetchDonationsTest test);
+
+	void inject(GenericHistoryScraperTest test);
 
 	void inject(FlywayMigrateTest test);
 
