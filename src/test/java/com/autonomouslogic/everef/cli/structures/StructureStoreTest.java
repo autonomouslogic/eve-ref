@@ -3,7 +3,6 @@ package com.autonomouslogic.everef.cli.structures;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 
-import java.time.Instant;
 import java.util.HashMap;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
@@ -27,41 +26,43 @@ public class StructureStoreTest {
 	}
 
 	@Test
-	void shouldReplaceLaterFirstSeen() {
-		putStructure("2026-12-10T18:41:07Z");
-		structureStore.restoreFirstSeen(ID, Instant.parse("2016-11-17T00:00:00Z"));
-		assertEquals("2016-11-17T00:00:00Z", firstSeen());
+	void shouldAddUnknownArchivedStructureWithBooleansReset() {
+		var archived = structure("Archived", "2020-01-01T00:00:00Z").put(ScrapeStructures.IS_PUBLIC_STRUCTURE, true);
+		structureStore.restoreArchived(ID, archived);
+		assertEquals(archived, store.get(ID));
+		assertFalse(store.get(ID).get(ScrapeStructures.IS_PUBLIC_STRUCTURE).asBoolean());
 	}
 
 	@Test
-	void shouldKeepEarlierFirstSeen() {
-		putStructure("2015-01-01T00:00:00Z");
-		structureStore.restoreFirstSeen(ID, Instant.parse("2016-11-17T00:00:00Z"));
-		assertEquals("2015-01-01T00:00:00Z", firstSeen());
+	void shouldKeepStoredFieldsAndEarliestFirstSeen() {
+		store.put(ID, structure("Stored", "2026-12-10T18:41:07Z"));
+		structureStore.restoreArchived(ID, structure("Archived", "2016-11-17T00:00:00Z"));
+		var node = store.get(ID);
+		assertEquals("Stored", node.get("name").asText());
+		assertEquals(
+				"2016-11-17T00:00:00Z", node.get(ScrapeStructures.FIRST_SEEN).asText());
 	}
 
 	@Test
-	void shouldSetMissingFirstSeen() {
-		putStructure(null);
-		structureStore.restoreFirstSeen(ID, Instant.parse("2016-11-17T00:00:00Z"));
-		assertEquals("2016-11-17T00:00:00Z", firstSeen());
+	void shouldMergeLatestOtherTimestamps() {
+		var older = structure("Older", "2016-11-17T00:00:00Z")
+				.put(ScrapeStructures.LAST_SEEN_PUBLIC_STRUCTURE, "2020-01-01T00:00:00Z");
+		var newer = structure("Newer", "2017-01-01T00:00:00Z")
+				.put(ScrapeStructures.LAST_SEEN_PUBLIC_STRUCTURE, "2019-01-01T00:00:00Z");
+		var merged = StructureStore.mergeVersions(older, newer);
+		assertEquals("Newer", merged.get("name").asText());
+		assertEquals(
+				"2016-11-17T00:00:00Z", merged.get(ScrapeStructures.FIRST_SEEN).asText());
+		assertEquals(
+				"2020-01-01T00:00:00Z",
+				merged.get(ScrapeStructures.LAST_SEEN_PUBLIC_STRUCTURE).asText());
 	}
 
-	@Test
-	void shouldNotAddUnknownStructures() {
-		structureStore.restoreFirstSeen(ID, Instant.parse("2016-11-17T00:00:00Z"));
-		assertFalse(store.containsKey(ID));
-	}
-
-	private void putStructure(String firstSeen) {
-		ObjectNode node = jsonMapper.createObjectNode().put(ScrapeStructures.STRUCTURE_ID, ID);
-		if (firstSeen != null) {
-			node.put(ScrapeStructures.FIRST_SEEN, firstSeen);
-		}
-		store.put(ID, node);
-	}
-
-	private String firstSeen() {
-		return store.get(ID).get(ScrapeStructures.FIRST_SEEN).asText();
+	private ObjectNode structure(String name, String firstSeen) {
+		return jsonMapper
+				.createObjectNode()
+				.put(ScrapeStructures.STRUCTURE_ID, ID)
+				.put("name", name)
+				.put(ScrapeStructures.FIRST_SEEN, firstSeen);
 	}
 }

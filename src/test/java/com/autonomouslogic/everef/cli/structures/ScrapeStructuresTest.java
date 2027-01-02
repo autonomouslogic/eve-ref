@@ -104,6 +104,8 @@ public class ScrapeStructuresTest {
 
 	JsonNode previousScrape;
 	MockResponse previousScrapeOverride;
+	ObjectNode archivedScrape;
+	MockResponse archiveOverride;
 	Map<Long, Map<String, Object>> publicStructures;
 	Map<Long, Map<String, Object>> nonPublicStructures;
 	Map<Long, Map<String, Object>> sovereigntyStructures;
@@ -124,6 +126,8 @@ public class ScrapeStructuresTest {
 		scrapeStructures.setScrapeTime(time);
 		previousScrape = null;
 		previousScrapeOverride = null;
+		archivedScrape = null;
+		archiveOverride = null;
 		publicStructures = new HashMap<>();
 		nonPublicStructures = new HashMap<>();
 		sovereigntyStructures = new HashMap<>();
@@ -168,13 +172,30 @@ public class ScrapeStructuresTest {
 	}
 
 	@Test
-	void shouldRestoreArchivedFirstSeen() throws InterruptedException {
-		var id = 1021681819954L;
-		loadPreviousScrape(
-				container(publicStructure().put("structure_id", id).put("first_seen", "2026-12-10T18:41:07Z")));
-		publicStructures.put(id, Map.of("name", "Test Structure 1"));
+	void shouldRestoreArchivedStructures() throws InterruptedException {
+		archivedScrape = container(oldStructure()
+				.put("structure_id", 1000000000002L)
+				.put("name", "Archived Structure")
+				.put("first_seen", "2020-01-01T00:00:00Z")
+				.put("last_structure_get", "2020-06-01T00:00:00Z")
+				.put("last_seen_public_structure", "2020-06-01T00:00:00Z"));
 		VirtualThreads.onVirtualThread(scrapeStructures::run);
-		verifyScrape(container(publicStructure().put("structure_id", id).put("first_seen", "2016-11-17T00:00:00Z")));
+		verifyScrape(container(jsonMapper
+				.createObjectNode()
+				.put("structure_id", 1000000000002L)
+				.put("name", "Archived Structure")
+				.put("first_seen", "2020-01-01T00:00:00Z")
+				.put("last_structure_get", "2020-06-01T00:00:00Z")
+				.put("last_seen_public_structure", "2020-06-01T00:00:00Z")
+				.put("is_public_structure", false)
+				.put("is_gettable_structure", false)
+				.put("is_market_structure", false)));
+	}
+
+	@Test
+	void shouldFailWhenArchivedStructuresCannotBeDownloaded() {
+		archiveOverride = new MockResponse().setResponseCode(500);
+		assertFailedWithoutUpload();
 	}
 
 	@Test
@@ -441,6 +462,20 @@ public class ScrapeStructuresTest {
 		assertEquals(expected, supplied);
 	}
 
+	@SneakyThrows
+	private MockResponse archiveResponse() {
+		if (archiveOverride != null) {
+			return archiveOverride;
+		}
+		if (archivedScrape == null) {
+			return new MockResponse().setResponseCode(404);
+		}
+		var file = tempFiles.tempFile("archived-structures", ".json").toFile();
+		jsonMapper.writeValue(file, archivedScrape);
+		var archive = CompressUtil.compressBzip2(file);
+		return new MockResponse().setBody(new Buffer().write(IOUtils.toByteArray(new FileInputStream(archive))));
+	}
+
 	class TestDispatcher extends Dispatcher {
 		@NotNull
 		@Override
@@ -536,6 +571,10 @@ public class ScrapeStructuresTest {
 					var obj = jsonMapper.createObjectNode();
 					obj.withArray("can_fit_types").add(EveConstants.KEEPSTAR_TYPE_ID);
 					return new MockResponse().setBody(jsonMapper.writeValueAsString(obj));
+				}
+
+				if (path.startsWith("/structures/history/2026/")) {
+					return archiveResponse();
 				}
 
 				if (path.equals("/universe/systems/30000001/")) {

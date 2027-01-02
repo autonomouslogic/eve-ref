@@ -161,7 +161,7 @@ public class ScrapeStructures implements Command {
 	protected RefdataApi refdataApi;
 
 	@Inject
-	protected ArchivedFirstSeen archivedFirstSeen;
+	protected ArchivedStructures archivedStructures;
 
 	@Setter
 	private ZonedDateTime scrapeTime;
@@ -202,6 +202,7 @@ public class ScrapeStructures implements Command {
 						initMarketStructures(),
 						loadPreviousScrape(),
 						clearOldStructures(),
+						restoreArchivedStructures(),
 						prepareStructureIds()
 								.flatMapCompletable(
 										id -> Completable.concatArray(
@@ -211,16 +212,15 @@ public class ScrapeStructures implements Command {
 										false,
 										1),
 						populateLocations(),
-						restoreArchivedFirstSeen(),
 						buildOutput().flatMapCompletable(this::uploadFiles))
 				.blockingAwait();
 	}
 
-	private Completable restoreArchivedFirstSeen() {
+	private Completable restoreArchivedStructures() {
 		return Completable.fromAction(() -> {
-			var archived = archivedFirstSeen.load();
-			archived.forEach(structureStore::restoreFirstSeen);
-			log.info("Checked first_seen against {} archived structures", archived.size());
+			var archived = archivedStructures.load();
+			archived.forEach(structureStore::restoreArchived);
+			log.info("Merged {} archived structures", archived.size());
 		});
 	}
 

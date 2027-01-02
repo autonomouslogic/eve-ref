@@ -2,6 +2,7 @@ package com.autonomouslogic.everef.cli.structures;
 
 import static com.autonomouslogic.everef.cli.structures.ScrapeStructures.ALL_BOOLEANS;
 import static com.autonomouslogic.everef.cli.structures.ScrapeStructures.ALL_CUSTOM_PROPERTIES;
+import static com.autonomouslogic.everef.cli.structures.ScrapeStructures.ALL_TIMESTAMPS;
 import static com.autonomouslogic.everef.cli.structures.ScrapeStructures.FIRST_SEEN;
 import static com.autonomouslogic.everef.cli.structures.ScrapeStructures.LAST_STRUCTURE_GET;
 import static com.autonomouslogic.everef.cli.structures.ScrapeStructures.STRUCTURE_ID;
@@ -10,10 +11,12 @@ import io.reactivex.rxjava3.core.Flowable;
 import java.time.Instant;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Predicate;
+import java.util.stream.Stream;
 import javax.inject.Inject;
 import lombok.NonNull;
 import lombok.Setter;
@@ -90,7 +93,7 @@ public class StructureStore {
 
 	public void updateTimestamp(long structureId, @NonNull String prop, @NonNull Instant time) {
 		var json = getOrInitStructure(structureId);
-		var current = currentTimestamp(json, prop);
+		var current = timestamp(json, prop);
 		if (current.isEmpty() || current.get().isBefore(time)) {
 			json.put(prop, time.toString());
 			store.put(structureId, json);
@@ -98,22 +101,38 @@ public class StructureStore {
 	}
 
 	/**
-	 * Replaces first_seen with an earlier archived value. Structures not in the store are left out.
+	 * Adds an archived structure, or merges its timestamps into the stored one.
+	 * Structures that are not stored get their booleans reset, so the scrape sets them again.
 	 */
-	public void restoreFirstSeen(long structureId, @NonNull Instant archivedFirstSeen) {
+	public void restoreArchived(long structureId, @NonNull ObjectNode archived) {
 		var node = store.get(structureId);
 		if (node == null) {
+			for (var prop : ALL_BOOLEANS) {
+				archived.put(prop, false);
+			}
+			store.put(structureId, archived);
 			return;
 		}
-		var json = (ObjectNode) node;
-		var current = currentTimestamp(json, FIRST_SEEN);
-		if (current.isEmpty() || archivedFirstSeen.isBefore(current.get())) {
-			json.put(FIRST_SEEN, archivedFirstSeen.toString());
-			store.put(structureId, json);
-		}
+		store.put(structureId, mergeVersions(archived, (ObjectNode) node));
 	}
 
-	private Optional<Instant> currentTimestamp(JsonNode json, String prop) {
+	/**
+	 * Returns the newer version with the earliest first_seen and the latest other timestamps of both.
+	 */
+	public static ObjectNode mergeVersions(@NonNull ObjectNode older, @NonNull ObjectNode newer) {
+		var merged = newer.deepCopy();
+		for (var prop : ALL_TIMESTAMPS) {
+			var values =
+					Stream.of(older, newer).map(node -> timestamp(node, prop)).flatMap(Optional::stream);
+			var chosen = FIRST_SEEN.equals(prop)
+					? values.min(Comparator.naturalOrder())
+					: values.max(Comparator.naturalOrder());
+			chosen.ifPresent(time -> merged.put(prop, time.toString()));
+		}
+		return merged;
+	}
+
+	private static Optional<Instant> timestamp(JsonNode json, String prop) {
 		return Optional.ofNullable(json.get(prop))
 				.filter(JsonNode::isTextual)
 				.map(JsonNode::asText)
