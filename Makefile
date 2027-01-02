@@ -5,14 +5,16 @@ DOCKER_TAG_LATEST = $(DOCKER_TAG_BASE):latest
 BASE_IMAGE = autonomouslogic/base-image:1.6.4
 
 # Runs a command directly in GitHub Actions, and in Docker everywhere else.
+# Docker gets its own Gradle home. A Gradle daemon on the host keeps the normal one locked, and only releases it when
+# asked over localhost, which a container cannot reach.
 ifeq ($(GITHUB_ACTIONS), true)
 RUN = bash -c
 else
-RUN = docker run --rm $(RUN_FLAGS) \
+RUN = mkdir -p /tmp/eve-ref-gradle && docker run --rm $(RUN_FLAGS) \
 	-u $(shell id -u):$(shell id -g) \
 	-e HOME=/tmp \
 	-e GRADLE_USER_HOME=/gradle-home \
-	-v $(HOME)/.gradle:/gradle-home \
+	-v /tmp/eve-ref-gradle:/gradle-home \
 	-v ./:/usr/src/app \
 	-w /usr/src/app \
 	$(BASE_IMAGE) \

@@ -87,6 +87,7 @@ preserve modification times. Docker images are not files, so `make docker` alway
 
 Recipes that need Java, Node or Python go through `$(RUN)`. It runs the command directly in GitHub Actions, and in the
 `autonomouslogic/base-image` Docker image everywhere else. To skip Docker, run `GITHUB_ACTIONS=true make <target>`.
+Docker uses its own Gradle home, `/tmp/eve-ref-gradle`, so that Gradle daemons on the host don't lock it.
 
 Java build requires jOOQ classes to exist first. `make` targets that need them depend on
 `generate-database`, which runs `./gradlew database:compileJava database:generateJooq`. **Run
