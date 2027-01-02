@@ -1,5 +1,12 @@
 import {describe, expect, it} from "vitest";
-import {decimalsFor, toDisplayValue, toModifierPercent} from "../../lib/dogmaUnits";
+import {
+	attributesUsingUnit,
+	decimalsFor,
+	displayFormulaFor,
+	toDisplayValue,
+	toModifierPercent
+} from "../../lib/dogmaUnits";
+import {type DogmaAttribute} from "../../refdata-openapi";
 import {
 	ABSOLUTE_PERCENT,
 	HITPOINTS,
@@ -8,6 +15,7 @@ import {
 	KILOGRAM,
 	MEGAWATTS,
 	METER,
+	MODIFIER_PERCENT,
 	MONEY
 } from "../../lib/unitConstants";
 
@@ -56,5 +64,41 @@ describe("decimalsFor", () => {
 
 	it("limits money to two decimals", () => {
 		expect(decimalsFor(MONEY)).toEqual(2);
+	});
+});
+
+describe("displayFormulaFor", () => {
+	it.each([
+		[INVERSE_ABSOLUTE_PERCENT],
+		[INVERSE_MODIFIER_PERCENT],
+	])("describes the inverse formatting of unit %i", (unitId: number) => {
+		expect(displayFormulaFor(unitId)).toEqual("The site shows 1 - value.");
+	});
+
+	it("describes modifier percent formatting", () => {
+		expect(displayFormulaFor(MODIFIER_PERCENT)).toEqual("The site shows (value - 1) × 100 as a percentage.");
+	});
+
+	it.each([
+		[METER],
+		[undefined],
+	])("returns nothing for unit %s", (unitId: number | undefined) => {
+		expect(displayFormulaFor(unitId)).toBeUndefined();
+	});
+});
+
+describe("attributesUsingUnit", () => {
+	it("returns only attributes with the given unit", () => {
+		const attributes = [
+			{attributeId: 1, unitId: METER},
+			{attributeId: 2, unitId: INVERSE_ABSOLUTE_PERCENT},
+			{attributeId: 3},
+			{attributeId: 4, unitId: METER},
+		] as DogmaAttribute[];
+		expect(attributesUsingUnit(attributes, METER).map((attribute) => attribute.attributeId)).toEqual([1, 4]);
+	});
+
+	it("returns an empty list when no attribute uses the unit", () => {
+		expect(attributesUsingUnit([{attributeId: 1, unitId: METER}] as DogmaAttribute[], KILOGRAM)).toEqual([]);
 	});
 });
