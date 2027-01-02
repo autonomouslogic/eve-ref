@@ -162,7 +162,12 @@ public class CommandRunner {
 		var name = command.getName();
 		log.info(String.format("Executing command: %s", name));
 		var start = Instant.now();
-		command.run();
+		try {
+			command.run();
+		} catch (CommandSkippedException e) {
+			log.info(String.format("Command %s skipped: %s", name, e.getMessage()));
+			return;
+		}
 		var time = Duration.between(start, Instant.now());
 		log.info(String.format("Command %s completed in %s", name, time.truncatedTo(ChronoUnit.SECONDS)));
 	}

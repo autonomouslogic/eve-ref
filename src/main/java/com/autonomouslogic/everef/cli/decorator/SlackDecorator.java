@@ -2,6 +2,7 @@ package com.autonomouslogic.everef.cli.decorator;
 
 import com.autonomouslogic.commons.concurrent.VirtualThreads;
 import com.autonomouslogic.everef.cli.Command;
+import com.autonomouslogic.everef.cli.CommandSkippedException;
 import com.autonomouslogic.everef.config.Configs;
 import java.time.Duration;
 import java.time.Instant;
@@ -123,6 +124,8 @@ public class SlackDecorator {
 			try {
 				delegate.run();
 				reportSuccess(delegate.getName(), start);
+			} catch (CommandSkippedException e) {
+				throw e;
 			} catch (Throwable e) {
 				reportFailure(delegate.getName(), start, e);
 				throw e;

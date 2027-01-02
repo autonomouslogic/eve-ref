@@ -11,6 +11,7 @@ import static org.mockito.Mockito.verify;
 
 import com.autonomouslogic.commons.concurrent.VirtualThreads;
 import com.autonomouslogic.everef.cli.Command;
+import com.autonomouslogic.everef.cli.CommandSkippedException;
 import com.autonomouslogic.everef.test.DaggerTestComponent;
 import com.autonomouslogic.everef.test.TestDataUtil;
 import java.net.URLDecoder;
@@ -225,5 +226,20 @@ public class SlackDecoratorTest {
 		var match = matcher.group(1);
 		var duration = Duration.parse(match);
 		assertTrue(duration.toMillis() >= 1000, duration.toString());
+	}
+
+	@Test
+	@SneakyThrows
+	@SetEnvironmentVariable(
+			key = "SLACK_WEBHOOK_URL",
+			value = "http://localhost:" + TestDataUtil.TEST_PORT + "/webhook?key=val")
+	void shouldNotReportSkippedRun() {
+		doThrow(new CommandSkippedException("skipped")).when(testCommand).run();
+		assertThrows(
+				CommandSkippedException.class,
+				() -> VirtualThreads.onVirtualThread(
+						() -> slackDecorator.decorate(testCommand).run()));
+		verify(testCommand).run();
+		testDataUtil.assertNoMoreRequests(server);
 	}
 }

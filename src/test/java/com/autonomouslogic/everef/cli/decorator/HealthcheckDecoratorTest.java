@@ -9,6 +9,7 @@ import static org.mockito.Mockito.verify;
 
 import com.autonomouslogic.commons.concurrent.VirtualThreads;
 import com.autonomouslogic.everef.cli.Command;
+import com.autonomouslogic.everef.cli.CommandSkippedException;
 import com.autonomouslogic.everef.test.DaggerTestComponent;
 import com.autonomouslogic.everef.test.TestDataUtil;
 import javax.inject.Inject;
@@ -191,6 +192,27 @@ public class HealthcheckDecoratorTest {
 				log, "POST", "/log?key=val", body -> assertTrue(body.contains("RuntimeException: test error message")));
 		var fail = server.takeRequest();
 		testDataUtil.assertRequest(fail, "POST", "/fail?key=val", null);
+		testDataUtil.assertNoMoreRequests(server);
+	}
+
+	@Test
+	@SneakyThrows
+	@SetEnvironmentVariable(
+			key = "HEALTH_CHECK_URL",
+			value = "http://localhost:" + TestDataUtil.TEST_PORT + "/finish?key=val")
+	@SetEnvironmentVariable(
+			key = "HEALTH_CHECK_FAIL_URL",
+			value = "http://localhost:" + TestDataUtil.TEST_PORT + "/fail?key=val")
+	@SetEnvironmentVariable(
+			key = "HEALTH_CHECK_LOG_URL",
+			value = "http://localhost:" + TestDataUtil.TEST_PORT + "/log?key=val")
+	void shouldNotPingFinishOrFailOnSkippedRun() {
+		doThrow(new CommandSkippedException("skipped")).when(testCommand).run();
+		assertThrows(
+				CommandSkippedException.class,
+				() -> VirtualThreads.onVirtualThread(
+						() -> healthcheckDecorator.decorate(testCommand).run()));
+		verify(testCommand).run();
 		testDataUtil.assertNoMoreRequests(server);
 	}
 }
