@@ -465,6 +465,7 @@ class RunTest(Fixture):
         self.dry_run_code = 0
         self.delete_fails_for = set()
         self.qbittorrent_problems = []
+        self.archived_problems = []
         for p in (
             patch.dict(os.environ, self.env),
             patch.object(purge, "lock"),
@@ -516,7 +517,7 @@ class RunTest(Fixture):
         return 1 if self.delete_fails_for else 0
 
     def run_step(self, module):
-        with patch.object(purge, "archived_data_files", lambda torrents: (self.archived, [])):
+        with patch.object(purge, "archived_data_files", lambda torrents: (self.archived, self.archived_problems)):
             quietly(module.main)
 
     def assert_delete_refuses(self):
@@ -650,6 +651,12 @@ class RunTest(Fixture):
         os.remove(os.path.join(self.seed, *OLD_FILE.split("/")))
         self.assert_delete_refuses()
 
+    def test_an_unsafe_path_in_a_torrent_stops_the_delete(self):
+        self.run_find()
+        self.fake_today(delete)
+        self.archived_problems = ["t: '../x': bad"]
+        self.assert_delete_refuses()
+
     def test_qbittorrent_not_seeding_stops_the_delete(self):
         self.run_find()
         self.fake_today(delete)
@@ -701,6 +708,18 @@ class RunTest(Fixture):
         with self.assertRaises(SystemExit):
             self.run_step(delete)
         self.assertIsNone(workflow.read_done("delete"))
+
+
+class SeedCopyStatTest(unittest.TestCase):
+    def test_only_a_regular_file_counts(self):
+        with tempfile.TemporaryDirectory() as seed:
+            os.makedirs(os.path.join(seed, "a", "folder"))
+            with open(os.path.join(seed, "a", "file"), "wb") as f:
+                f.write(b"0123456789")
+            os.utime(os.path.join(seed, "a", "file"), (OLD, OLD))
+            os.symlink("file", os.path.join(seed, "a", "link"))
+            stats = {name: purge.seed_copy_stat(seed, f"a/{name}") for name in ("file", "folder", "link", "missing")}
+        self.assertEqual(stats, {"file": (10, OLD), "folder": None, "link": None, "missing": None})
 
 
 class ListingScopesTest(unittest.TestCase):

@@ -6,11 +6,12 @@ import os
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "lib"))
 import seed_dir  # noqa: E402
+from qbittorrent import QbittorrentError  # noqa: E402
 
 MTIME = 1_700_000_000
 
@@ -134,6 +135,12 @@ class CheckQbittorrentTest(unittest.TestCase):
         problems = seed_dir.check_qbittorrent(client, t, "/seed")
         self.assertEqual(len(problems), 1)
         self.assertIn("not in qBittorrent", problems[0])
+
+    def test_an_error_from_qbittorrent_is_a_problem(self):
+        client = self.FakeClient({})
+        client.info = Mock(side_effect=QbittorrentError("timed out"))
+        problems = seed_dir.check_qbittorrent(client, torrents(t00={"a.csv": (1, MTIME)}), "/seed")
+        self.assertEqual(problems, ["t00: can't read from qBittorrent: timed out"])
 
     def test_partial_download_is_a_problem(self):
         t = torrents(t00={"a.csv": (1, MTIME)})

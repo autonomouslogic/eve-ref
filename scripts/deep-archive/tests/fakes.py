@@ -295,6 +295,8 @@ class StepsTestCase(unittest.TestCase):
     @staticmethod
     def end_process():
         """Releases what the system releases at the end of a process."""
+        if isinstance(sys.stdout, workflow._Tee):
+            sys.stdout.log_file.close()
         for lock_file in workflow._LOCKS:
             lock_file.close()
         workflow._LOCKS.clear()
@@ -326,6 +328,18 @@ class StepsTestCase(unittest.TestCase):
                 files.append({"name": name, "size": stat.st_size, "last_modified": last_modified})
             with open(os.path.join(folder, "index.json"), "w", encoding="utf-8") as f:
                 json.dump({"files": files}, f)
+
+    @contextlib.contextmanager
+    def changed_file(self, path, content=None):
+        """Replaces the content of a file, or removes the file. Puts it back afterwards."""
+        os.rename(path, path + ".original")
+        if content is not None:
+            with open(path, "wb") as f:
+                f.write(content)
+        try:
+            yield
+        finally:
+            os.replace(path + ".original", path)
 
     def files_in(self, folder):
         """{path: content} for every file in a folder."""

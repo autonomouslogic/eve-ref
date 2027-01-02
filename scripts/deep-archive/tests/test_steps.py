@@ -10,7 +10,7 @@ import os
 import unittest
 from unittest.mock import patch
 
-from fakes import CAN_RUN_STEPS, FakeSite, StepsTestCase, load_script
+from fakes import CAN_RUN_STEPS, FakeSite, StepsTestCase, load_script, workflow
 
 if not CAN_RUN_STEPS:
     raise unittest.SkipTest("libtorrent or rclone isn't installed")
@@ -140,6 +140,21 @@ class WholeWorkflowTest(WorkflowTestCase):
             del site[path]
         self.assertEqual(self.files_in(self.bucket), site)
         self.assertEqual(self.files_in(self.seed), seeded)
+        # market-orders/history and structures/history still have other files.
+        self.assertEqual(
+            self.read("purge", "index-only-folders.txt").splitlines(),
+            [
+                "ccp/other",
+                "market-orders/history/2019",
+                "market-orders/history/2019/2019-01-01",
+                "public-contracts",
+                "public-contracts/history",
+                "public-contracts/history/2019",
+                "public-contracts/history/2019/2019-06-01",
+            ],
+        )
+        left_over = [name for name in os.listdir(self.purge) if name.endswith((".tmp", ".torrent"))]
+        self.assertEqual(left_over, [])
         self.assertIn("2 torrents", self.run_step(check_seed_dir, "--full"))
         self.assertEqual({t["progress"] for t in self.qbittorrent.torrents.values()}, {1})
 
@@ -249,6 +264,65 @@ class SeedTest(WorkflowTestCase):
         next(iter(self.qbittorrent.torrents.values()))["save_path"] = "/elsewhere"
         self.assertIn("/elsewhere", self.run_failing_step(seed))
 
+    def assert_nothing_moved(self, staged):
+        self.assertEqual(self.files_in(os.path.join(self.seed, ".staging")), staged)
+        self.assertEqual(self.qbittorrent.torrents, {})
+        self.assert_completed("scratch", "07-seed", False)
+
+    def test_a_torrent_that_isnt_the_signed_one_stops_it(self):
+        staged = self.files_in(os.path.join(self.seed, ".staging"))
+        with self.changed_file(os.path.join(self.scratch, f"{ID_0}.torrent.minisig"), b"other"):
+            self.assertIn("doesn't verify", self.run_failing_step(seed))
+        self.assert_nothing_moved(staged)
+
+    def test_a_torrent_that_isnt_from_make_torrent_stops_it(self):
+        staged = self.files_in(os.path.join(self.seed, ".staging"))
+        done = os.path.join(self.scratch, "05-make-torrent.done")
+        record = json.loads(self.read("scratch", "05-make-torrent.done"))
+        record["summary"]["v1_info_hash"] = "0" * 40
+        with self.changed_file(done, json.dumps(record).encode()):
+            self.assertIn("info-hash", self.run_failing_step(seed))
+        self.assert_nothing_moved(staged)
+
+    def test_never_replaces_a_file_in_seed_dir(self):
+        target = os.path.join(self.seed, *ORDERS.split("/"))
+        os.makedirs(os.path.dirname(target))
+        with open(target, "wb") as f:
+            f.write(b"other")
+        staged = self.files_in(os.path.join(self.seed, ".staging"))
+        self.assertIn("a collision", self.run_failing_step(seed))
+        self.assertEqual(self.files_in(self.seed)[ORDERS], b"other")
+        self.assert_nothing_moved(staged)
+
+    def test_a_bad_link_keeps_the_staged_files(self):
+        staged = self.files_in(os.path.join(self.seed, ".staging"))
+        with patch.object(seed.merge, "verify_all", return_value=["x: bad"]):
+            self.assertIn("1 problems after linking", self.run_failing_step(seed))
+        self.assert_nothing_moved(staged)
+
+    def test_a_staged_file_that_cant_be_removed_stops_it(self):
+        with patch.object(seed.merge, "unlink_staging", side_effect=seed.merge.MergeError("the only copy")):
+            self.assertIn("the only copy", self.run_failing_step(seed))
+        self.assertEqual(self.qbittorrent.torrents, {})
+
+    def test_an_error_from_qbittorrent_stops_it(self):
+        self.qbittorrent.broken.add("/api/v2/torrents/add")
+        self.assertIn("Can't add the torrent", self.run_failing_step(seed))
+        self.qbittorrent.broken.clear()
+        self.run_step(seed)
+        self.assert_seeded()
+
+    def test_a_torrent_that_never_shows_up_stops_it(self):
+        with patch.object(self.qbittorrent, "_add"), patch.object(seed, "WAIT_TIMEOUT", 0):
+            self.assertIn("didn't report", self.run_failing_step(seed))
+        self.assert_completed("scratch", "07-seed", False)
+
+    def test_runs_once_and_in_order(self):
+        with self.changed_file(os.path.join(self.scratch, "06-sign-torrent.done")):
+            self.assertIn("has not completed yet", self.run_failing_step(seed))
+        self.run_step(seed)
+        self.assertIn("already completed", self.run_failing_step(seed))
+
     def test_reports_files_left_in_the_staging_folder(self):
         with open(os.path.join(self.seed, ".staging", ID_0, "stray.txt"), "w", encoding="utf-8") as f:
             f.write("x")
@@ -343,6 +417,41 @@ class PurgeTest(WorkflowTestCase):
         with open(os.path.join(self.seed, ".torrents", f"{ID_0}.torrent.minisig"), "w", encoding="utf-8") as f:
             f.write("other")
         self.assertIn("doesn't verify", self.run_failing_step(purge_preflight))
+
+    def test_a_change_after_the_review_stops_the_delete(self):
+        self.run_step(purge_preflight)
+        self.run_step(purge_find)
+        published = os.path.join(self.bucket, "deep-archive")
+        signed = os.path.join(self.seed, ".torrents", f"{ID_0}.torrent")
+        for path, content, message in (
+            # The CSM file is never purged, so only the check of the whole SEED_DIR finds this one.
+            (os.path.join(self.seed, *CSM.split("/")), None, f"{CSM}: owned by {ID_0} but missing from disk"),
+            (signed, None, "nothing is archived"),
+            (signed + ".minisig", b"other", "doesn't verify"),
+            (os.path.join(published, f"{ID_0}.torrent"), None, f"{ID_0}.torrent isn't published"),
+            (os.path.join(published, f"{ID_0}.torrent"), b"other", f"{ID_0}.torrent on the site differs"),
+            (os.path.join(published, f"{ID_0}.txt"), None, f"{ID_0}.txt isn't published"),
+            (os.path.join(published, f"{ID_0}.txt"), b"x/y.zip\n", f"{ID_0}.txt on the site isn't"),
+            (os.path.join(self.purge, "d01-find.done"), None, "has not completed yet"),
+            (os.path.join(self.purge, "find", "delete.txt"), None, "Not found"),
+            (os.path.join(self.purge, "find", "delete.txt"), f"{ORDERS}\n../x\n".encode(), "Not paths of data files"),
+        ):
+            with self.subTest(message), self.changed_file(path, content):
+                site = self.files_in(self.bucket)
+                self.assertIn(message, self.run_failing_step(purge_delete))
+                self.assertEqual(self.files_in(self.bucket), site)
+                self.assert_completed("purge", "d03-delete", False)
+        self.run_step(purge_delete)
+        self.assertNotIn(ORDERS, self.files_in(self.bucket))
+        self.assertIn("already completed", self.run_failing_step(purge_delete))
+
+    def test_two_steps_cant_run_at_the_same_time(self):
+        self.run_step(purge_preflight)
+        self.run_step(purge_find)
+        workflow.lock(self.purge)
+        self.addCleanup(self.end_process)
+        self.assertIn("Another step is running", self.run_failing_step(purge_delete))
+        self.assertIn(ORDERS, self.files_in(self.bucket))
 
 
 class CheckSeedDirTest(WorkflowTestCase):

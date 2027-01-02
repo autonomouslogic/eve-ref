@@ -658,14 +658,14 @@ def lsjson(path, recursive=False):
     errors = []
     drain = threading.Thread(target=_drain_stderr, args=(process.stderr, errors), daemon=True)
     drain.start()
-    for line in process.stdout:
-        line = line.strip().rstrip(",")
-        if not line or line in ("[", "]"):
-            continue
-        entry = json.loads(line)
-        yield entry["Path"], entry["Size"], parse_modtime(entry["ModTime"])
-    process.wait()
-    drain.join()
+    with process:
+        for line in process.stdout:
+            line = line.strip().rstrip(",")
+            if not line or line in ("[", "]"):
+                continue
+            entry = json.loads(line)
+            yield entry["Path"], entry["Size"], parse_modtime(entry["ModTime"])
+        drain.join()
     if process.returncode != 0:
         fail(f"rclone lsjson {path} failed: {errors[-1] if errors else f'exit code {process.returncode}'}")
 

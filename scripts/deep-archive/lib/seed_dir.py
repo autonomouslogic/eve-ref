@@ -7,7 +7,7 @@ import os
 from collections import defaultdict
 
 from qbittorrent import QbittorrentError
-from workflow import STAGING_DIR_NAME, TORRENTS_DIR_NAME, merge_conflicts, verify_sha256sums, verify_signature
+from workflow import merge_conflicts, verify_sha256sums, verify_signature
 
 SEEDING_STATES = {"uploading", "stalledUP", "queuedUP", "forcedUP"}
 
@@ -58,14 +58,9 @@ def disk_paths(seed_dir):
     Returns {path: (size, modification time)} for every file in SEED_DIR. Dot-folders are skipped. A symlink has its own
     size and time, so it never counts as a copy of an archived file.
     """
-    skip_top = {STAGING_DIR_NAME, TORRENTS_DIR_NAME}
     paths = {}
     for dirpath, dirnames, filenames in os.walk(seed_dir, followlinks=False):
         rel_dir = os.path.relpath(dirpath, seed_dir)
-        parts = [] if rel_dir == "." else rel_dir.split(os.sep)
-        if parts and (parts[0] in skip_top or parts[0].startswith(".")):
-            dirnames[:] = []
-            continue
         dirnames[:] = [d for d in dirnames if not d.startswith(".")]
         for name in filenames:
             full = os.path.join(dirpath, name)
