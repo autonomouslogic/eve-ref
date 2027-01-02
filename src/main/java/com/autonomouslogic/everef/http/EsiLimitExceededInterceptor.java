@@ -23,6 +23,7 @@ import org.jetbrains.annotations.NotNull;
 public class EsiLimitExceededInterceptor implements Interceptor {
 	public static final String ESI_420_TEXT = "This software has exceeded the error limit for ESI.";
 	public static final String RESET_TIME_HEADER = "X-Esi-Error-Limit-Reset";
+	public static final String ERROR_LIMIT_REMAIN_HEADER = "X-Esi-Error-Limit-Remain";
 
 	private static final AtomicBoolean globalStop = new AtomicBoolean();
 
@@ -71,7 +72,7 @@ public class EsiLimitExceededInterceptor implements Interceptor {
 		}
 	}
 
-	private Duration parseResetTime(@NonNull String resetTime) {
+	public static Duration parseResetTime(@NonNull String resetTime) {
 		return Duration.ofSeconds(Long.parseLong(resetTime));
 	}
 }

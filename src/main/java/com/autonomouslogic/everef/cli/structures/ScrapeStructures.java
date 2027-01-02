@@ -341,6 +341,7 @@ public class ScrapeStructures implements Command {
 					.urlPath(String.format("/universe/structures/%s/", structureId))
 					.build();
 			try (var response = esiHelper.fetch(esiUrl, getAccessToken())) {
+				structureScrapeHelper.pauseIfErrorLimitLow(response);
 				var status = response.code();
 				log.debug("Fetched structure {}: {} response", structureId, status);
 				if (status == 200) {
@@ -385,6 +386,7 @@ public class ScrapeStructures implements Command {
 					.urlPath(String.format("/markets/structures/%s/", structureId))
 					.build();
 			try (var response = esiHelper.fetch(esiUrl, getAccessToken())) {
+				structureScrapeHelper.pauseIfErrorLimitLow(response);
 				var status = response.code();
 				log.debug("Fetched market {}: {} response", structureId, status);
 				if (status == 200) {
