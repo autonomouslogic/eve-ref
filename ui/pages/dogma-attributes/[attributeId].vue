@@ -5,6 +5,7 @@ import AttributeTypeIcon from "~/components/icons/AttributeTypeIcon.vue";
 import {getIntRouteParam} from "~/lib/routeUtils";
 import {tr} from "~/lib/translate";
 import ExternalLink from "~/components/helpers/ExternalLink.vue";
+import DogmaUnitLink from "~/components/helpers/DogmaUnitLink.vue";
 
 const route = useRoute();
 const {locale} = useI18n();
@@ -43,7 +44,7 @@ if (attribute.description) {
 					<li>Icon ID: {{ attribute.iconId }}</li>
 					<li>Published: {{ attribute.published }}</li>
 					<li>Stackable: {{ attribute.stackable }}</li>
-					<li>Unit ID: {{ attribute.unitId }}</li>
+					<li v-if="attribute.unitId">Unit: <DogmaUnitLink :unit-id="attribute.unitId" /></li>
 					<li>
 						<ExternalLink :url="`https://ref-data.everef.net/dogma_attributes/${attribute.attributeId}`">Reference Data JSON</ExternalLink>
 					</li>
