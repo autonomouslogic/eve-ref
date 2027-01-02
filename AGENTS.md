@@ -131,6 +131,8 @@ Before running, every command is wrapped by decorators in `cli/decorator/`, appl
 `CommandRunner.decorateCommand`: `HealthcheckDecorator` (pings a healthcheck URL, plus periodic pings
 while running), `SlackDecorator` (start/failure notifications), `SentryDecorator` (error capture).
 Cross-cutting run-lifecycle concerns belong here, not in individual commands.
+A command throws `CommandSkippedException` to skip its run. The decorators then send no healthcheck, Slack or Sentry
+report, and `CommandRunner` exits normally.
 
 ### Concurrency
 

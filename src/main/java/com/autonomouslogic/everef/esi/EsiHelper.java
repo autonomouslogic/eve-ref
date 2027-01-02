@@ -288,7 +288,7 @@ public class EsiHelper {
 	/**
 	 * Filters responses by error status, applying standard error handling.
 	 * Throws EsiException for 401/403 responses.
-	 * Skips 204, 404, 5xx (except 520), and other 4xx responses.
+	 * Skips 204, 404 and other 4xx responses. Other responses, including 5xx, are kept and fail when decoded.
 	 * @param responses
 	 * @param url
 	 * @return
@@ -300,7 +300,7 @@ public class EsiHelper {
 			if (status == 401 || status == 403) {
 				throw new EsiException(status, String.format("Received %s for %s", status, url));
 			}
-			if (status == 204 || status == 404 || (status / 100 == 5 && status != 520)) {
+			if (status == 204 || status == 404) {
 				log.debug("Ignoring {} response received for {}", status, url);
 				continue;
 			} else if (status / 100 == 4) {

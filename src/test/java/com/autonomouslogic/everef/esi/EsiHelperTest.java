@@ -116,6 +116,18 @@ public class EsiHelperTest {
 	}
 
 	@ParameterizedTest
+	@ValueSource(ints = {500, 503, 504, 520})
+	@SneakyThrows
+	void shouldErrorOnServerErrorsWhenFetchingJsonArrays(int code) {
+		server.enqueue(new MockResponse().setResponseCode(code));
+		var url = EsiUrl.builder().urlPath("/codes").build();
+		var err = assertThrows(RuntimeException.class, () -> esiHelper.fetchPagesOfJsonArrays(url));
+		assertEquals(String.format("Cannot decode non-200 response: %s", code), err.getMessage());
+		testDataUtil.assertRequest(server.takeRequest(), "/latest/codes?datasource=tranquility&language=en&page=1");
+		testDataUtil.assertNoMoreRequests(server);
+	}
+
+	@ParameterizedTest
 	@ValueSource(ints = {401, 403})
 	@SneakyThrows
 	void shouldErrorOnAuth(int code) {

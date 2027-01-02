@@ -13,6 +13,7 @@ import com.autonomouslogic.everef.cli.ScrapeSkinrTest;
 import com.autonomouslogic.everef.cli.SyncFuzzworkOrdersetsTest;
 import com.autonomouslogic.everef.cli.SyncMerTest;
 import com.autonomouslogic.everef.cli.decorator.HealthcheckDecoratorTest;
+import com.autonomouslogic.everef.cli.decorator.SentryDecoratorTest;
 import com.autonomouslogic.everef.cli.decorator.SlackDecoratorTest;
 import com.autonomouslogic.everef.cli.flyway.FlywayMigrateTest;
 import com.autonomouslogic.everef.cli.markethistory.imports.ImportMarketHistoryTest;
@@ -148,6 +149,8 @@ public interface TestComponent {
 	void inject(DeepArchiveSeedersHandlerTest test);
 
 	void inject(SlackDecoratorTest test);
+
+	void inject(SentryDecoratorTest test);
 
 	void inject(TopTradedRegionTypeSourceTest test);
 

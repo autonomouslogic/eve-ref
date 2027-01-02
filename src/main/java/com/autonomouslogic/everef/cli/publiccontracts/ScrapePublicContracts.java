@@ -3,7 +3,9 @@ package com.autonomouslogic.everef.cli.publiccontracts;
 import static com.autonomouslogic.everef.util.archive.ArchivePathFactories.PUBLIC_CONTRACTS;
 
 import com.autonomouslogic.everef.cli.Command;
+import com.autonomouslogic.everef.cli.CommandSkippedException;
 import com.autonomouslogic.everef.config.Configs;
+import com.autonomouslogic.everef.esi.EsiStatusChecker;
 import com.autonomouslogic.everef.http.OkHttpWrapper;
 import com.autonomouslogic.everef.mvstore.JsonNodeMap;
 import com.autonomouslogic.everef.mvstore.MVStoreUtil;
@@ -19,6 +21,7 @@ import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -28,6 +31,7 @@ import javax.inject.Provider;
 import lombok.Setter;
 import lombok.SneakyThrows;
 import lombok.extern.log4j.Log4j2;
+import org.apache.commons.lang3.exception.ExceptionUtils;
 import org.h2.mvstore.MVStore;
 import software.amazon.awssdk.services.s3.S3AsyncClient;
 import tools.jackson.databind.JsonNode;
@@ -65,6 +69,9 @@ public class ScrapePublicContracts implements Command {
 	@Inject
 	protected TempFiles tempFiles;
 
+	@Inject
+	protected EsiStatusChecker esiStatusChecker;
+
 	@Setter
 	private ZonedDateTime scrapeTime;
 
@@ -89,6 +96,7 @@ public class ScrapePublicContracts implements Command {
 	}
 
 	public void run() {
+		requireEsiAvailable();
 		try {
 			initScrapeTime();
 			initMvStore();
@@ -100,6 +108,15 @@ public class ScrapePublicContracts implements Command {
 			uploadFiles(file);
 		} finally {
 			closeMvStore();
+		}
+	}
+
+	/**
+	 * Skips the run when the public contracts routes are not usable, so no partial file is published.
+	 */
+	private void requireEsiAvailable() {
+		if (!esiStatusChecker.publicContractsAvailable()) {
+			throw new CommandSkippedException("ESI public contracts are not available");
 		}
 	}
 
@@ -179,13 +196,28 @@ public class ScrapePublicContracts implements Command {
 				.setDogmaAttributesStore(dogmaAttributesStore)
 				.setDogmaEffectsStore(dogmaEffectsStore);
 
-		var ids = contractFetcher.fetchPublicContracts();
+		var ids = fetchPublicContracts(contractFetcher);
 		seenContractIds.addAll(ids);
 		contractsScrapeMeta.setScrapeEnd(Instant.now().truncatedTo(ChronoUnit.SECONDS));
 		mvStore.commit();
 		log.info(String.format(
 				"Fetched %s contracts in %s",
 				seenContractIds.size(), Duration.between(start, Instant.now()).truncatedTo(ChronoUnit.MILLIS)));
+	}
+
+	/**
+	 * Fetches the contract IDs. If the fetch fails while ESI is down, the run is skipped instead of failing.
+	 */
+	private List<Long> fetchPublicContracts(ContractFetcher contractFetcher) {
+		try {
+			return contractFetcher.fetchPublicContracts();
+		} catch (Exception e) {
+			if (esiStatusChecker.publicContractsAvailable()) {
+				throw e;
+			}
+			throw new CommandSkippedException(
+					"ESI public contracts are not available: " + ExceptionUtils.getMessage(e), e);
+		}
 	}
 
 	/**

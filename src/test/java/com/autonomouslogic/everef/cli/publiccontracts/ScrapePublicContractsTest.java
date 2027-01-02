@@ -1,13 +1,16 @@
 package com.autonomouslogic.everef.cli.publiccontracts;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
 
 import com.autonomouslogic.commons.concurrent.VirtualThreads;
+import com.autonomouslogic.everef.cli.CommandSkippedException;
 import com.autonomouslogic.everef.esi.LocationPopulator;
 import com.autonomouslogic.everef.esi.MockLocationPopulatorModule;
 import com.autonomouslogic.everef.test.DaggerTestComponent;
@@ -33,6 +36,7 @@ import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 import javax.inject.Inject;
 import javax.inject.Named;
 import lombok.SneakyThrows;
@@ -82,6 +86,10 @@ public class ScrapePublicContractsTest {
 	private static final String ARCHIVE_FILE =
 			"base/public-contracts/history/2020/2020-02-03/public-contracts-2020-02-03_04-05-06.v2.tar.bz2";
 	private static final String LATEST_FILE = "base/public-contracts/public-contracts-latest.v2.tar.bz2";
+	private static final String STATUS_PATH = "/meta/status";
+	private static final String REGION_ROUTE = "/contracts/public/{region_id}";
+	private static final String ITEMS_ROUTE = "/contracts/public/items/{contract_id}";
+	private static final String BIDS_ROUTE = "/contracts/public/bids/{contract_id}";
 
 	@Inject
 	ScrapePublicContracts scrapePublicContracts;
@@ -1524,6 +1532,148 @@ public class ScrapePublicContractsTest {
 
 	// --- Run and capture ---
 
+	// ############ ESI availability
+
+	/**
+	 * ESI reports a public contracts route as not usable before the run. Nothing is fetched or published.
+	 */
+	@ParameterizedTest
+	@ValueSource(strings = {REGION_ROUTE, ITEMS_ROUTE, BIDS_ROUTE})
+	@SneakyThrows
+	void skipsWhenContractsRouteDown(String route) {
+		server.setDispatcher(dispatcher()
+				.withRegion(10000001)
+				.withContracts(10000001, contractsJson(List.of(contract(100))))
+				.withRouteStatus(route, "Down"));
+		runExpectingSkip();
+		assertStatusOnlyRequest();
+		assertNoUpload();
+	}
+
+	/**
+	 * ESI reports the region route as recovering or unknown. The run is skipped.
+	 */
+	@ParameterizedTest
+	@ValueSource(strings = {"Recovering", "Unknown"})
+	@SneakyThrows
+	void skipsWhenContractsRouteNotOkOrDegraded(String status) {
+		server.setDispatcher(dispatcher()
+				.withRegion(10000001)
+				.withContracts(10000001, contractsJson(List.of(contract(100))))
+				.withRouteStatus(REGION_ROUTE, status));
+		runExpectingSkip();
+		assertStatusOnlyRequest();
+		assertNoUpload();
+	}
+
+	/**
+	 * The status endpoint fails. The run is skipped.
+	 */
+	@Test
+	@SneakyThrows
+	void skipsWhenStatusEndpointFails() {
+		server.setDispatcher(dispatcher()
+				.withRegion(10000001)
+				.withContracts(10000001, contractsJson(List.of(contract(100))))
+				.withStatusEndpointCode(503));
+		runExpectingSkip();
+		assertStatusOnlyRequest();
+		assertNoUpload();
+	}
+
+	/**
+	 * ESI reports the contracts routes as degraded. Degraded routes still work, so the run completes.
+	 */
+	@Test
+	@SneakyThrows
+	void runsWhenContractsRoutesDegraded() {
+		var contracts = List.of(contract(100));
+		server.setDispatcher(dispatcher()
+				.withRegion(10000001)
+				.withContracts(10000001, contractsJson(contracts))
+				.withRouteStatus(REGION_ROUTE, "Degraded")
+				.withRouteStatus(ITEMS_ROUTE, "Degraded")
+				.withRouteStatus(BIDS_ROUTE, "Degraded"));
+		run();
+		assertEquals(expectedContracts(contracts, 10000001), records.get("contracts.csv"));
+		assertLatestFileMatches();
+	}
+
+	/**
+	 * A region fails on every try and ESI goes down during the run. The run is skipped and nothing is published.
+	 */
+	@Test
+	@Timeout(120)
+	@SneakyThrows
+	void skipsWhenFetchFailsAndEsiGoesDown() {
+		server.setDispatcher(dispatcher()
+				.withRegion(10000001)
+				.withContracts(10000001, contractsJson(List.of(contract(100))))
+				.withContractFailures(10000001, 503, Integer.MAX_VALUE)
+				.withRouteStatusAfterFirstCheck(REGION_ROUTE, "Down"));
+		runExpectingSkip();
+		assertNoUpload();
+	}
+
+	/**
+	 * A region fails on every try and ESI stays up. The run fails and nothing is published.
+	 */
+	@Test
+	@Timeout(120)
+	@SneakyThrows
+	void failsWhenFetchFailsAndEsiStaysUp() {
+		server.setDispatcher(dispatcher()
+				.withRegion(10000001)
+				.withContracts(10000001, contractsJson(List.of(contract(100))))
+				.withContractFailures(10000001, 503, Integer.MAX_VALUE));
+		var error = assertThrows(
+				Exception.class,
+				() -> VirtualThreads.onVirtualThread(() -> scrapePublicContracts
+						.setScrapeTime(ZonedDateTime.parse("2020-02-03T04:05:06.89Z"))
+						.run()));
+		assertFalse(error instanceof CommandSkippedException);
+		assertNoUpload();
+	}
+
+	/**
+	 * A region fails once and then recovers. The run completes with all of the region's contracts.
+	 */
+	@Test
+	@SneakyThrows
+	void completesWhenRegionRecoversAfterOneFailure() {
+		var contracts = List.of(contract(100), contract(101));
+		server.setDispatcher(dispatcher()
+				.withRegion(10000001)
+				.withContracts(10000001, contractsJson(contracts))
+				.withContractFailures(10000001, 503, 1));
+		run();
+		assertEquals(expectedContracts(contracts, 10000001), records.get("contracts.csv"));
+		assertLatestFileMatches();
+	}
+
+	private void runExpectingSkip() {
+		assertThrows(
+				CommandSkippedException.class,
+				() -> VirtualThreads.onVirtualThread(() -> scrapePublicContracts
+						.setScrapeTime(ZonedDateTime.parse("2020-02-03T04:05:06.89Z"))
+						.run()));
+	}
+
+	@SneakyThrows
+	private void assertStatusOnlyRequest() {
+		assertEquals(STATUS_PATH, server.takeRequest().getPath());
+		testDataUtil.assertNoMoreRequests(server);
+	}
+
+	private void assertNoUpload() {
+		assertTrue(mockS3Adapter
+				.getTestObject(BUCKET_NAME, LATEST_FILE, dataClient)
+				.isEmpty());
+		assertTrue(mockS3Adapter
+				.getTestObject(BUCKET_NAME, ARCHIVE_FILE, dataClient)
+				.isEmpty());
+	}
+
 	@SneakyThrows
 	private void run() {
 		VirtualThreads.onVirtualThread(() -> scrapePublicContracts
@@ -1536,7 +1686,11 @@ public class ScrapePublicContractsTest {
 		var raw = new ArrayList<RecordedRequest>();
 		RecordedRequest req;
 		while ((req = server.takeRequest(1, TimeUnit.MILLISECONDS)) != null) raw.add(req);
-		requestPaths = raw.stream().map(RecordedRequest::getPath).sorted().toList();
+		requestPaths = raw.stream()
+				.map(RecordedRequest::getPath)
+				.filter(path -> !path.equals(STATUS_PATH))
+				.sorted()
+				.toList();
 	}
 
 	// --- Assertion helpers ---
@@ -1865,6 +2019,15 @@ public class ScrapePublicContractsTest {
 		private String mutaplasmidGroupBody = "{\"group_id\":1964,\"type_ids\":[]}";
 		private String mutaplasmidBlueprintGroupBody = "{\"group_id\":4820,\"type_ids\":[]}";
 		private Supplier<MockResponse> latestArchiveSupplier = () -> new MockResponse().setResponseCode(404);
+		private final Map<String, String> routeStatuses = new HashMap<>(Map.of(
+				REGION_ROUTE, "OK",
+				ITEMS_ROUTE, "OK",
+				BIDS_ROUTE, "OK"));
+		private final Map<String, String> routeStatusesAfterFirstCheck = new HashMap<>();
+		private int statusChecks;
+		private int statusEndpointCode = 200;
+		private final Map<Long, Integer> contractFailureCodes = new HashMap<>();
+		private final Map<Long, Integer> contractFailuresLeft = new HashMap<>();
 
 		TestDispatcher withRegion(long id) {
 			regionIds.add(id);
@@ -1944,6 +2107,43 @@ public class ScrapePublicContractsTest {
 			return this;
 		}
 
+		TestDispatcher withRouteStatus(String route, String status) {
+			routeStatuses.put(route, status);
+			return this;
+		}
+
+		TestDispatcher withRouteStatusAfterFirstCheck(String route, String status) {
+			routeStatusesAfterFirstCheck.put(route, status);
+			return this;
+		}
+
+		TestDispatcher withStatusEndpointCode(int code) {
+			statusEndpointCode = code;
+			return this;
+		}
+
+		TestDispatcher withContractFailures(long regionId, int code, int times) {
+			contractFailureCodes.put(regionId, code);
+			contractFailuresLeft.put(regionId, times);
+			return this;
+		}
+
+		private MockResponse statusResponse() {
+			statusChecks++;
+			if (statusEndpointCode != 200) {
+				return new MockResponse().setResponseCode(statusEndpointCode);
+			}
+			var statuses = new HashMap<>(routeStatuses);
+			if (statusChecks > 1) {
+				statuses.putAll(routeStatusesAfterFirstCheck);
+			}
+			var routes = statuses.entrySet().stream()
+					.map(e -> String.format(
+							"{\"method\":\"GET\",\"path\":\"%s\",\"status\":\"%s\"}", e.getKey(), e.getValue()))
+					.collect(Collectors.joining(","));
+			return mockJson("{\"routes\":[" + routes + "]}");
+		}
+
 		TestDispatcher withLatestArchive(byte[] data) {
 			latestArchiveSupplier =
 					() -> new MockResponse().setResponseCode(200).setBody(new Buffer().write(data));
@@ -1964,6 +2164,8 @@ public class ScrapePublicContractsTest {
 						return mockJson(regionIds.toString());
 					case "/public-contracts/public-contracts-latest.v2.tar.bz2":
 						return latestArchiveSupplier.get();
+					case STATUS_PATH:
+						return statusResponse();
 					case "/meta_groups/15":
 						return metaGroupsBody != null
 								? mockJson(metaGroupsBody)
@@ -2006,6 +2208,11 @@ public class ScrapePublicContractsTest {
 				if (path.startsWith("/contracts/public/") || path.startsWith("/latest/contracts/public/")) {
 					var segmentIndex = segments.contains("latest") ? 3 : 2;
 					var regionId = Long.parseLong(segments.get(segmentIndex));
+					var failuresLeft = contractFailuresLeft.getOrDefault(regionId, 0);
+					if (failuresLeft > 0) {
+						contractFailuresLeft.put(regionId, failuresLeft - 1);
+						return new MockResponse().setResponseCode(contractFailureCodes.get(regionId));
+					}
 					var pages = contractsByRegionPage.get(regionId);
 					if (pages == null) return new MockResponse().setResponseCode(404);
 					var body = pages.containsKey(pageNum) ? pages.get(pageNum) : pages.get(-1);

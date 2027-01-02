@@ -2,6 +2,7 @@ package com.autonomouslogic.everef.cli.decorator;
 
 import com.autonomouslogic.commons.concurrent.VirtualThreads;
 import com.autonomouslogic.everef.cli.Command;
+import com.autonomouslogic.everef.cli.CommandSkippedException;
 import com.autonomouslogic.everef.config.Configs;
 import com.autonomouslogic.everef.service.HealthcheckService;
 import java.util.Optional;
@@ -53,6 +54,8 @@ public class HealthcheckDecorator {
 			try {
 				delegate.run();
 				healthcheckService.ping(finishUrl);
+			} catch (CommandSkippedException e) {
+				throw e;
 			} catch (Exception e) {
 				healthcheckService.ping(logUrl, Optional.of(ExceptionUtils.getStackTrace(e)));
 				healthcheckService.ping(failUrl);
