@@ -80,6 +80,11 @@ The `Makefile` is the entry point for most tasks; it wraps Gradle and the `ui/` 
 Run `make help` to list all targets. Give each new target its own `.PHONY` line and a `## description`, which
 `make help` prints.
 
+Targets that build something are real files with real prerequisites, so unchanged inputs skip the build. Their `.PHONY`
+targets (`dist`, `specs`, `build-ui` and so on) only proxy to them. Use `make -B <target>` to force a rebuild. The
+committed generated files (`spec/*.yaml`, `ui/*-openapi/`) are tracked by stamps in `build/`, because Git does not
+preserve modification times. Docker images are not files, so `make docker` always runs and relies on Docker's own cache.
+
 Java build requires jOOQ classes to exist first. `make` targets that need them depend on
 `generate-database`, which runs `./gradlew database:compileJava database:generateJooq`. **Run
 `make generate-database` before compiling or testing Java directly**, or the build fails on missing
@@ -94,7 +99,7 @@ generated jOOQ sources.
 - Format (required before committing): `make format` — runs `./gradlew spotlessApply` (palantir Java
   format, **indentation is tabs**, not spaces) plus UI eslint `--fix`.
 - Lint check: `make lint` (`spotlessCheck` + UI eslint).
-- Build distribution: `make dist` (`./gradlew distTar`). Docker image: `make docker`.
+- Build distribution: `make dist` (writes `build/distributions/eve-ref.tar`). Docker image: `make docker`.
 
 ### UI & docs
 

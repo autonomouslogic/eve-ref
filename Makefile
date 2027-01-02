@@ -1,13 +1,37 @@
-EVE_REF_VERSION = $(shell ./gradlew properties | grep 'version:' | cut -d' ' -f 2)
+EVE_REF_VERSION = $(shell cat $(VERSION_FILE))
 DOCKER_TAG_BASE = autonomouslogic/eve-ref
 DOCKER_TAG = $(DOCKER_TAG_BASE):$(EVE_REF_VERSION)
 DOCKER_TAG_LATEST = $(DOCKER_TAG_BASE):latest
+
+GIT_VERSION_FILE = build/git-version
+VERSION_FILE = build/version
+JOOQ = database/build/generated-src/jooq/main/com/autonomouslogic/everef/db/schema/Public.java
+DIST = build/distributions/eve-ref.tar
+NODE_MODULES = ui/node_modules/.package-lock.json
+UI_BUILD = ui/.output/nitro.json
+
+# Specs and UI API clients are committed, and Git does not preserve modification times.
+# Stamps in build/ track them instead, so a fresh clone always regenerates them.
+SPECS_STAMP = build/specs.stamp
+UI_API_STAMP = build/ui-api.stamp
+
+GRADLE_FILES = build.gradle database/build.gradle settings.gradle gradle.properties lombok.config
+
+# Directories are included because their modification time changes when a file is deleted.
+JAVA_SOURCES := $(shell find src/main database/src) $(GRADLE_FILES)
+SPEC_FILES := $(wildcard spec/*)
+UI_SOURCES := $(shell find ui -mindepth 1 \( -name node_modules -o -name .nuxt -o -name .nitro -o -name .cache \
+	-o -name .output -o -name dist -o -path ui/tests \) -prune -o -print)
+
+.DELETE_ON_ERROR:
 
 .PHONY: init
 init: init-ui ## Install all dependencies
 
 .PHONY: init-ui
-init-ui: ## Install UI dependencies
+init-ui: $(NODE_MODULES) ## Install UI dependencies
+
+$(NODE_MODULES): ui/package.json ui/package-lock.json
 ifeq ($(GITHUB_ACTIONS), true)
 	cd ui ; npm install
 else
@@ -18,13 +42,17 @@ else
 		node:24 \
 		bash -c "npm install"
 endif
+	touch $@
 
 .PHONY: openapi-ui
-openapi-ui: ## Generate the UI API clients from the specs
+openapi-ui: $(UI_API_STAMP) ## Generate the UI API clients from the specs
+
+$(UI_API_STAMP): $(SPECS_STAMP) $(SPEC_FILES) ui/openapitools.json | $(NODE_MODULES)
 	cd ui ; npm run generate-api
+	touch $@
 
 .PHONY: dev-ui
-dev-ui: specs ## Run the UI dev server on port 3000
+dev-ui: specs init-ui ## Run the UI dev server on port 3000
 	docker run -it --rm \
 		-u $(shell id -u):$(shell id -g) \
 		-v ./ui:/app \
@@ -34,7 +62,9 @@ dev-ui: specs ## Run the UI dev server on port 3000
 		bash -c "npm run dev"
 
 .PHONY: build-ui
-build-ui: ## Build the UI for production
+build-ui: $(UI_BUILD) ## Build the UI for production
+
+$(UI_BUILD): $(UI_SOURCES) $(NODE_MODULES)
 ifeq ($(GITHUB_ACTIONS), true)
 	cd ui ; npm run build
 else
@@ -47,7 +77,9 @@ else
 endif
 
 .PHONY: dist
-dist: ## Build the distribution tar
+dist: $(DIST) ## Build the distribution tar
+
+$(DIST): $(JAVA_SOURCES) $(SPEC_FILES) $(GIT_VERSION_FILE)
 ifeq ($(GITHUB_ACTIONS), true)
 	$(MAKE) generate-database
 	./gradlew distTar --stacktrace
@@ -59,8 +91,9 @@ else
 		-v ./:/app \
 		-w /app \
 		eclipse-temurin:25.0.5.1_2-jdk \
-		bash -c "./gradlew database:compileJava database:generateJooq distTar --stacktrace"
+		bash -c "./gradlew database:compileJava && ./gradlew database:generateJooq distTar --stacktrace"
 endif
+	touch $@
 
 .PHONY: test-java
 test-java: generate-database ## Run the Java tests
@@ -98,13 +131,15 @@ format: ## Format Java and UI code
 	cd ui ; npm run format
 
 .PHONY: specs
-specs: generate-database ## Generate the OpenAPI specs and the UI API clients
+specs: $(SPECS_STAMP) $(UI_API_STAMP) ## Generate the OpenAPI specs and the UI API clients
+
+$(SPECS_STAMP): $(JAVA_SOURCES) | $(JOOQ)
 	./gradlew refDataSpec --stacktrace
 	./gradlew apiSpec --stacktrace
-	make openapi-ui
+	touch $@
 
 .PHONY: docker
-docker: dist ## Build the Docker image
+docker: $(DIST) $(VERSION_FILE) ## Build the Docker image
 	docker build \
 		-f docker/Dockerfile \
 		--tag $(DOCKER_TAG) \
@@ -138,10 +173,22 @@ clean: ## Delete Java and UI build output
 	rm -R ui/.output || true
 	rm -R ui/.env || true
 	rm -R ui/dist || true
+	rm -f $(NODE_MODULES)
 
 .PHONY: version
-version: ## Print the project version
-	echo $(EVE_REF_VERSION)
+version: $(VERSION_FILE) ## Print the project version
+	@cat $<
+
+$(VERSION_FILE): $(GIT_VERSION_FILE) $(GRADLE_FILES)
+	./gradlew properties | sed -n 's/^version: //p' | grep . > $@
+
+# Always runs, but only changes the file when the commit or tag changes.
+$(GIT_VERSION_FILE): FORCE
+	@mkdir -p $(@D)
+	@git describe --tags --always | cmp -s - $@ || git describe --tags --always > $@
+
+.PHONY: FORCE
+FORCE:
 
 .PHONY: renovate-validate
 renovate-validate: ## Validate the Renovate config
@@ -157,9 +204,12 @@ update-esi-swagger: ## Download the latest ESI swagger spec
 	curl -s https://esi.evetech.net/latest/swagger.json | jq . > spec/esi-swagger.json
 
 .PHONY: generate-database
-generate-database: ## Generate the jOOQ classes from the migrations
+generate-database: $(JOOQ) ## Generate the jOOQ classes from the migrations
+
+$(JOOQ): $(shell find database/src) $(GRADLE_FILES)
 	./gradlew database:compileJava
 	./gradlew database:generateJooq
+	touch $@
 
 .PHONY: postgres-start
 postgres-start: ## Start a local Postgres container
