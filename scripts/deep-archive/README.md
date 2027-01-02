@@ -202,5 +202,6 @@ To restore deleted files to the site, see NOTES.md "Deletion".
 
 ## Tests
 
-Run `make test-deep-archive` from the repo root. Tests that need libtorrent or rclone are skipped if they aren't
-installed. CI installs libtorrent.
+Run `make test-deep-archive` from the repo root. The tests run every step against a fake site, a fake qBittorrent and a
+fake minisign, so they never touch the real ones. Tests that need libtorrent or rclone are skipped if they aren't
+installed. CI installs both.
