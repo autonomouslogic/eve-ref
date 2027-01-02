@@ -23,10 +23,8 @@ public class ScrapeUniverseStructures implements Command {
 		var scrapeTime = ZonedDateTime.now(ZoneOffset.UTC).truncatedTo(ChronoUnit.SECONDS);
 		log.info("Starting universe structures scrape");
 
-		genericHistoryScraper.fetchAndUpload(
-				"https://esi.evetech.net/latest/universe/structures/?datasource=tranquility",
-				ArchivePathFactories.UNIVERSE_STRUCTURES,
-				scrapeTime);
+		genericHistoryScraper.fetchEsiAndUpload(
+				"/universe/structures/", ArchivePathFactories.UNIVERSE_STRUCTURES, scrapeTime);
 
 		log.info("Completed universe structures scrape");
 	}

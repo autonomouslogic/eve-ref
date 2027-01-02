@@ -36,16 +36,14 @@ class ScrapeIndustryTest {
 		VirtualThreads.onVirtualThread(command::run);
 
 		verify(genericHistoryScraper, times(2))
-				.fetchAndUpload(anyString(), any(StandardArchivePathFactory.class), any(ZonedDateTime.class));
+				.fetchEsiAndUpload(anyString(), any(StandardArchivePathFactory.class), any(ZonedDateTime.class));
 
 		verify(genericHistoryScraper)
-				.fetchAndUpload(
-						eq("https://esi.evetech.net/latest/industry/systems/?datasource=tranquility"),
-						eq(ArchivePathFactories.INDUSTRY_SYSTEMS),
-						any(ZonedDateTime.class));
+				.fetchEsiAndUpload(
+						eq("/industry/systems/"), eq(ArchivePathFactories.INDUSTRY_SYSTEMS), any(ZonedDateTime.class));
 		verify(genericHistoryScraper)
-				.fetchAndUpload(
-						eq("https://esi.evetech.net/latest/industry/facilities/?datasource=tranquility"),
+				.fetchEsiAndUpload(
+						eq("/industry/facilities/"),
 						eq(ArchivePathFactories.INDUSTRY_FACILITIES),
 						any(ZonedDateTime.class));
 	}

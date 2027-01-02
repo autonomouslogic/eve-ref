@@ -31,6 +31,6 @@ class ScrapeUniverseStructuresTest {
 	void shouldCallGenericScraperForAllDatasets() {
 		VirtualThreads.onVirtualThread(command::run);
 		verify(genericHistoryScraper, times(1))
-				.fetchAndUpload(anyString(), any(StandardArchivePathFactory.class), any(ZonedDateTime.class));
+				.fetchEsiAndUpload(anyString(), any(StandardArchivePathFactory.class), any(ZonedDateTime.class));
 	}
 }

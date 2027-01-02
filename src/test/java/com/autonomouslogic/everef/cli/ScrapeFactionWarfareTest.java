@@ -31,6 +31,6 @@ class ScrapeFactionWarfareTest {
 	void shouldCallGenericScraperForAllDatasets() {
 		VirtualThreads.onVirtualThread(command::run);
 		verify(genericHistoryScraper, times(6))
-				.fetchAndUpload(anyString(), any(StandardArchivePathFactory.class), any(ZonedDateTime.class));
+				.fetchEsiAndUpload(anyString(), any(StandardArchivePathFactory.class), any(ZonedDateTime.class));
 	}
 }

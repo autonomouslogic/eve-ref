@@ -23,30 +23,20 @@ public class ScrapeFactionWarfare implements Command {
 		var scrapeTime = ZonedDateTime.now(ZoneOffset.UTC).truncatedTo(ChronoUnit.SECONDS);
 		log.info("Starting faction warfare scrape");
 
-		genericHistoryScraper.fetchAndUpload(
-				"https://esi.evetech.net/latest/fw/stats/?datasource=tranquility",
-				ArchivePathFactories.FACTION_WARFARE_STATS,
-				scrapeTime);
-		genericHistoryScraper.fetchAndUpload(
-				"https://esi.evetech.net/latest/fw/wars/?datasource=tranquility",
-				ArchivePathFactories.FACTION_WARFARE_WARS,
-				scrapeTime);
-		genericHistoryScraper.fetchAndUpload(
-				"https://esi.evetech.net/latest/fw/leaderboards/?datasource=tranquility",
-				ArchivePathFactories.FACTION_WARFARE_LEADERBOARDS,
-				scrapeTime);
-		genericHistoryScraper.fetchAndUpload(
-				"https://esi.evetech.net/latest/fw/leaderboards/characters/?datasource=tranquility",
+		genericHistoryScraper.fetchEsiAndUpload("/fw/stats/", ArchivePathFactories.FACTION_WARFARE_STATS, scrapeTime);
+		genericHistoryScraper.fetchEsiAndUpload("/fw/wars/", ArchivePathFactories.FACTION_WARFARE_WARS, scrapeTime);
+		genericHistoryScraper.fetchEsiAndUpload(
+				"/fw/leaderboards/", ArchivePathFactories.FACTION_WARFARE_LEADERBOARDS, scrapeTime);
+		genericHistoryScraper.fetchEsiAndUpload(
+				"/fw/leaderboards/characters/",
 				ArchivePathFactories.FACTION_WARFARE_LEADERBOARDS_CHARACTERS,
 				scrapeTime);
-		genericHistoryScraper.fetchAndUpload(
-				"https://esi.evetech.net/latest/fw/leaderboards/corporations/?datasource=tranquility",
+		genericHistoryScraper.fetchEsiAndUpload(
+				"/fw/leaderboards/corporations/",
 				ArchivePathFactories.FACTION_WARFARE_LEADERBOARDS_CORPORATIONS,
 				scrapeTime);
-		genericHistoryScraper.fetchAndUpload(
-				"https://esi.evetech.net/latest/fw/systems/?datasource=tranquility",
-				ArchivePathFactories.FACTION_WARFARE_SYSTEMS,
-				scrapeTime);
+		genericHistoryScraper.fetchEsiAndUpload(
+				"/fw/systems/", ArchivePathFactories.FACTION_WARFARE_SYSTEMS, scrapeTime);
 
 		log.info("Completed faction warfare scrape");
 	}

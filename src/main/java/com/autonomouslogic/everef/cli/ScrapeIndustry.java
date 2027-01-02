@@ -23,14 +23,10 @@ public class ScrapeIndustry implements Command {
 		var scrapeTime = ZonedDateTime.now(ZoneOffset.UTC).truncatedTo(ChronoUnit.SECONDS);
 		log.info("Starting industry scrape");
 
-		genericHistoryScraper.fetchAndUpload(
-				"https://esi.evetech.net/latest/industry/systems/?datasource=tranquility",
-				ArchivePathFactories.INDUSTRY_SYSTEMS,
-				scrapeTime);
-		genericHistoryScraper.fetchAndUpload(
-				"https://esi.evetech.net/latest/industry/facilities/?datasource=tranquility",
-				ArchivePathFactories.INDUSTRY_FACILITIES,
-				scrapeTime);
+		genericHistoryScraper.fetchEsiAndUpload(
+				"/industry/systems/", ArchivePathFactories.INDUSTRY_SYSTEMS, scrapeTime);
+		genericHistoryScraper.fetchEsiAndUpload(
+				"/industry/facilities/", ArchivePathFactories.INDUSTRY_FACILITIES, scrapeTime);
 
 		log.info("Completed industry scrape");
 	}

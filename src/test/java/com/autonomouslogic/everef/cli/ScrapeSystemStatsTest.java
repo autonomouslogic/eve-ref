@@ -36,17 +36,13 @@ class ScrapeSystemStatsTest {
 		VirtualThreads.onVirtualThread(command::run);
 
 		verify(genericHistoryScraper, times(2))
-				.fetchAndUpload(anyString(), any(StandardArchivePathFactory.class), any(ZonedDateTime.class));
+				.fetchEsiAndUpload(anyString(), any(StandardArchivePathFactory.class), any(ZonedDateTime.class));
 
 		verify(genericHistoryScraper)
-				.fetchAndUpload(
-						eq("https://esi.evetech.net/latest/universe/system_jumps/?datasource=tranquility"),
-						eq(ArchivePathFactories.SYSTEM_JUMPS),
-						any(ZonedDateTime.class));
+				.fetchEsiAndUpload(
+						eq("/universe/system_jumps/"), eq(ArchivePathFactories.SYSTEM_JUMPS), any(ZonedDateTime.class));
 		verify(genericHistoryScraper)
-				.fetchAndUpload(
-						eq("https://esi.evetech.net/latest/universe/system_kills/?datasource=tranquility"),
-						eq(ArchivePathFactories.SYSTEM_KILLS),
-						any(ZonedDateTime.class));
+				.fetchEsiAndUpload(
+						eq("/universe/system_kills/"), eq(ArchivePathFactories.SYSTEM_KILLS), any(ZonedDateTime.class));
 	}
 }
