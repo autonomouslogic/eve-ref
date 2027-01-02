@@ -144,6 +144,7 @@ Explorer has dropped from 1.2% to 0.1%, which means that strategy is working.
 ## Changes on 2026-09-18
 The job used to retry every hour from 11:15 to 15:15 because of scrape problems.
 Those problems are fixed, so the job now starts once a day and always begins right after downtime.
+The related scrape fix is [#1113](https://github.com/autonomouslogic/eve-ref/pull/1113), merged on 2026-09-17.
 
 The maximum runtime is 23 hours 45 minutes.
 The job should finish within 30 hours.
