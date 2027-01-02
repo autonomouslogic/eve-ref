@@ -42,6 +42,15 @@ class DiskPathsTest(unittest.TestCase):
             paths = seed_dir.disk_paths(seed)
             self.assertEqual(list(paths), ["market-orders/a.csv"])
 
+    def test_a_symlink_isnt_a_copy(self):
+        with tempfile.TemporaryDirectory() as seed, tempfile.TemporaryDirectory() as elsewhere:
+            self.write(elsewhere, "a.csv")
+            os.symlink(os.path.join(elsewhere, "a.csv"), os.path.join(seed, "a.csv"))
+            os.symlink("/nonexistent", os.path.join(seed, "b.csv"))
+            t = torrents(t00={"a.csv": (10, MTIME), "b.csv": (10, MTIME)})
+            problems = seed_dir.check_ownership(t, seed_dir.disk_paths(seed))
+            self.assertEqual([p.split(":")[0] for p in problems], ["a.csv", "b.csv"])
+
     def test_root_files_are_included(self):
         # Root files are included here, because they must belong to a torrent too.
         with tempfile.TemporaryDirectory() as seed:

@@ -64,8 +64,9 @@ def main():
     checks = Checks()
     env_file = load_env()
 
+    seed, _, seed_problem = prepare_dir("SEED_DIR", create=False)
     # Earlier preflight runs that failed leave their logs here.
-    scratch, scratch_created, scratch_problem = prepare_dir("SCRATCH_DIR")
+    scratch, scratch_created, scratch_problem = prepare_dir("SCRATCH_DIR", outside=seed)
     scratch_entries = sorted(e for e in os.listdir(scratch) if e != "log") if scratch else None
     if scratch:
         lock(scratch)
@@ -87,7 +88,6 @@ def main():
             checks.fail(f"SCRATCH_DIR isn't empty: {len(scratch_entries)} entries, e.g. {scratch_entries[0]}")
         else:
             print(f"SCRATCH_DIR: {scratch}, empty")
-    seed, _, seed_problem = prepare_dir("SEED_DIR", create=False)
     if seed is None:
         checks.fail(seed_problem)
     else:
@@ -98,11 +98,6 @@ def main():
             )
         else:
             print(f"SEED_DIR: {seed}, {fmt_bytes(free)} free (a torrent can be up to {fmt_bytes(MAX_BYTES)})")
-    if scratch and seed:
-        if is_inside(scratch, seed) or is_inside(seed, scratch):
-            checks.fail("SCRATCH_DIR and SEED_DIR must not be inside each other")
-        else:
-            print("SCRATCH_DIR and SEED_DIR are separate")
     check_local_copy(checks, scratch, seed)
     if seed:
         check_staging(checks, seed)
@@ -133,15 +128,17 @@ def main():
     ok("Preflight OK")
 
 
-def prepare_dir(name, create=True):
+def prepare_dir(name, create=True, outside=None):
     """
     Returns (path, created, None) for the directory in the setting, or (None, False, problem) if it can't be used. A
-    missing directory is created only if create is set.
+    missing directory is created only if create is set. It must be separate from SEED_DIR, if that is given as outside.
     """
     value = os.environ.get(name)
     if not value:
         return None, False, f"{name} is not set (environment or torrents.env)"
     path = os.path.realpath(value)
+    if outside and (is_inside(path, outside) or is_inside(outside, path)):
+        return None, False, f"{name} and SEED_DIR must not be inside each other"
     created = False
     if not os.path.exists(path):
         if not create:

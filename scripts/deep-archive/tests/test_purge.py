@@ -584,6 +584,14 @@ class RunTest(Fixture):
         self.assertEqual(workflow.read_done("delete")["summary"]["deleted_files"], 2)
         self.assertEqual(len(self.read("deleted.jsonl").splitlines()), 2)
 
+    def test_a_list_with_a_duplicate_or_blank_line_is_refused(self):
+        self.run_find()
+        self.fake_today(delete)
+        for paths in ((OLD_FILE, OLD_FILE), (OLD_FILE, "")):
+            with self.subTest(paths):
+                self.write_list(*paths)
+                self.assert_delete_refuses()
+
     def test_delete_never_asks(self):
         self.run_find()
         self.fake_today(delete)

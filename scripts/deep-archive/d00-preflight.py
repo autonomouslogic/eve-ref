@@ -78,8 +78,10 @@ def main():
     problems += check_qbittorrent(workflow.seed_dir, torrents)
 
     section("Site")
-    problems += check_published(remote, torrents_dir, torrents, archived, purge_dir)
-    print(f"All {len(torrents)} published .torrent and .txt files match")
+    published_problems = check_published(remote, torrents_dir, torrents, archived, purge_dir)
+    problems += published_problems
+    if not published_problems:
+        print(f"All {len(torrents)} published .torrent and .txt files match")
 
     fail_on(problems, "Preflight found problems")
     workflow.complete(STEP, {"torrents": sorted(torrents), "files": len(archived)})

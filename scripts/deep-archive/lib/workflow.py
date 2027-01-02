@@ -389,18 +389,18 @@ def is_inside(path, parent):
     return path == parent or path.startswith(parent + os.sep)
 
 
-def lock(scratch_dir):
+def lock(work_dir):
     """Locks the work directory until the process ends, so that only one step runs at a time."""
     import fcntl
 
-    log_dir = os.path.join(scratch_dir, "log")
+    log_dir = os.path.join(work_dir, "log")
     os.makedirs(log_dir, exist_ok=True)
     path = os.path.join(log_dir, ".lock")
     lock_file = open(path, "w")
     try:
         fcntl.flock(lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
-        fail(f"Another step is running in this SCRATCH_DIR ({path} is locked)")
+        fail(f"Another step is running in {work_dir} ({path} is locked)")
     _LOCKS.append(lock_file)
 
 

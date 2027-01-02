@@ -2,7 +2,9 @@
 Tests for 00-preflight.py.
 """
 
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import sys
@@ -18,11 +20,14 @@ SPEC.loader.exec_module(preflight)
 
 
 class MainTest(unittest.TestCase):
-    def run_main(self, check_tools):
+    def run_main(self, check_tools, scratch="scratch"):
         with tempfile.TemporaryDirectory() as tmp:
-            env = {"SCRATCH_DIR": os.path.join(tmp, "scratch"), "SEED_DIR": os.path.join(tmp, "seed")}
+            env = {"SCRATCH_DIR": os.path.join(tmp, scratch), "SEED_DIR": os.path.join(tmp, "seed")}
             os.makedirs(env["SEED_DIR"])
+            out = io.StringIO()
             with (
+                contextlib.redirect_stdout(out),
+                contextlib.redirect_stderr(out),
                 patch.dict(os.environ, env),
                 patch.multiple(
                     preflight,
@@ -37,6 +42,8 @@ class MainTest(unittest.TestCase):
                 self.assertRaises(SystemExit) as exit,
             ):
                 preflight.main()
+            self.in_seed_dir = os.listdir(env["SEED_DIR"])
+        self.output = out.getvalue()
         return exit.exception, mocks
 
     def test_missing_tool_aborts_before_later_checks(self):
@@ -48,6 +55,12 @@ class MainTest(unittest.TestCase):
         mocks["check_trackers"].assert_not_called()
         mocks["check_remote"].assert_not_called()
         mocks["check_qbittorrent"].assert_not_called()
+
+    def test_a_scratch_dir_in_seed_dir_isnt_created(self):
+        exit, _mocks = self.run_main(lambda checks: None, scratch="seed/scratch")
+        self.assertEqual(exit.code, 1)
+        self.assertIn("SCRATCH_DIR and SEED_DIR must not be inside each other", self.output)
+        self.assertEqual(self.in_seed_dir, [])
 
 
 class CheckStagingTest(unittest.TestCase):

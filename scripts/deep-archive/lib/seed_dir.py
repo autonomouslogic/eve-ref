@@ -53,7 +53,10 @@ def load_torrents(torrents_dir):
 
 
 def disk_paths(seed_dir):
-    """Returns {path: (size, modification time)} for every file in SEED_DIR. Dot-folders are skipped."""
+    """
+    Returns {path: (size, modification time)} for every file in SEED_DIR. Dot-folders are skipped. A symlink has its own
+    size and time, so it never counts as a copy of an archived file.
+    """
     skip_top = {STAGING_DIR_NAME, TORRENTS_DIR_NAME}
     paths = {}
     for dirpath, dirnames, filenames in os.walk(seed_dir, followlinks=False):
@@ -66,7 +69,7 @@ def disk_paths(seed_dir):
         for name in filenames:
             full = os.path.join(dirpath, name)
             rel = (f"{rel_dir}/{name}" if rel_dir != "." else name).replace(os.sep, "/")
-            stat = os.stat(full)
+            stat = os.lstat(full)
             paths[rel] = (stat.st_size, int(stat.st_mtime))
     return paths
 
