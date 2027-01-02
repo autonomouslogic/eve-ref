@@ -1,12 +1,10 @@
 import {describe, expect, it} from "vitest";
 import {
-	attributesUsingUnit,
 	decimalsFor,
 	displayFormulaFor,
 	toDisplayValue,
 	toModifierPercent
 } from "../../lib/dogmaUnits";
-import {type DogmaAttribute} from "../../refdata-openapi";
 import {
 	ABSOLUTE_PERCENT,
 	HITPOINTS,
@@ -84,21 +82,5 @@ describe("displayFormulaFor", () => {
 		[undefined],
 	])("returns nothing for unit %s", (unitId: number | undefined) => {
 		expect(displayFormulaFor(unitId)).toBeUndefined();
-	});
-});
-
-describe("attributesUsingUnit", () => {
-	it("returns only attributes with the given unit", () => {
-		const attributes = [
-			{attributeId: 1, unitId: METER},
-			{attributeId: 2, unitId: INVERSE_ABSOLUTE_PERCENT},
-			{attributeId: 3},
-			{attributeId: 4, unitId: METER},
-		] as DogmaAttribute[];
-		expect(attributesUsingUnit(attributes, METER).map((attribute) => attribute.attributeId)).toEqual([1, 4]);
-	});
-
-	it("returns an empty list when no attribute uses the unit", () => {
-		expect(attributesUsingUnit([{attributeId: 1, unitId: METER}] as DogmaAttribute[], KILOGRAM)).toEqual([]);
 	});
 });

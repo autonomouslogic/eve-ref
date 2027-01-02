@@ -1,4 +1,3 @@
-import type {DogmaAttribute} from "~/refdata-openapi";
 import {INVERSE_ABSOLUTE_PERCENT, INVERSE_MODIFIER_PERCENT, MODIFIER_PERCENT, MONEY} from "./unitConstants";
 
 const inverseUnitIds = [INVERSE_ABSOLUTE_PERCENT, INVERSE_MODIFIER_PERCENT];
@@ -29,6 +28,3 @@ export function displayFormulaFor(unitId: number | undefined): string | undefine
 	return undefined;
 }
 
-export function attributesUsingUnit(attributes: DogmaAttribute[], unitId: number): DogmaAttribute[] {
-	return attributes.filter((attribute) => attribute.unitId === unitId);
-}
