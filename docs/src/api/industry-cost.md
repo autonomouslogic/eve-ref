@@ -306,6 +306,7 @@ See [OpenAPI spec](https://github.com/autonomouslogic/eve-ref/blob/main/spec/eve
 ## Job Costs
 EIV calculations should match pretty closely, but you might notice that the system cost index can be slightly off.
 That's not a bug, it's just how the data from CCP works.
+Materials without an ESI adjusted price count as zero in the EIV.
 The ESI only gives us four decimal places of precision, even though the actual values go deeper.
 
 For example, ESI might say the index is `0.0728`, but behind the scenes it could really be something like `0.0728049422`.

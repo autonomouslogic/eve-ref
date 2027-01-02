@@ -14,11 +14,7 @@ import com.autonomouslogic.everef.service.EsiMarketPriceService;
 import com.autonomouslogic.everef.service.MarketPriceService;
 import com.autonomouslogic.everef.service.RefDataService;
 import com.autonomouslogic.everef.util.MathUtil;
-import com.google.common.util.concurrent.RateLimiter;
-import io.sentry.Sentry;
-import io.sentry.SentryLevel;
 import java.math.BigDecimal;
-import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -47,9 +43,6 @@ public class IndustryMath {
 	@Inject
 	protected IndustryRigs industryRigs;
 
-	private static final RateLimiter warnLimiter =
-			RateLimiter.create(1.0 / Duration.ofMinutes(1).toMillis());
-
 	@Inject
 	protected IndustryMath() {}
 
@@ -58,11 +51,7 @@ public class IndustryMath {
 		for (var material : activity.getMaterials().values()) {
 			var adjPrice = esiMarketPriceService.getEsiAdjustedPrice(material.getTypeId());
 			if (adjPrice.isEmpty()) {
-				if (warnLimiter.tryAcquire()) {
-					var msg = String.format("Average price for %s not found", material.getTypeId());
-					log.warn(msg);
-					Sentry.captureException(new RuntimeException(msg), scope -> scope.setLevel(SentryLevel.WARNING));
-				}
+				log.debug("Average price for {} not found, counting as zero", material.getTypeId());
 				continue;
 			}
 			var quantity = BigDecimal.valueOf(material.getQuantity());

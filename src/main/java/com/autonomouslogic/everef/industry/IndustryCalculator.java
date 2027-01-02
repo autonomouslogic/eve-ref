@@ -114,9 +114,11 @@ public class IndustryCalculator {
 			}
 		} else {
 			var inventionCost = calculateInvention();
-			addInvention(inventionCost);
-			var copyingCost = calculateCopyingForInvention(inventionCost);
-			addCopying(copyingCost);
+			if (inventionCost != null) {
+				addInvention(inventionCost);
+				var copyingCost = calculateCopyingForInvention(inventionCost);
+				addCopying(copyingCost);
+			}
 		}
 		return cost.build();
 	}
@@ -280,6 +282,9 @@ public class IndustryCalculator {
 		}
 		var inventionCost =
 				calculateInvention(productBlueprintType, sourceBlueprint.get(), (int) (productionCost.getRuns() * 10));
+		if (inventionCost == null) {
+			return null;
+		}
 		var factor = productionCost.getRuns() / inventionCost.getExpectedRuns();
 		inventionCost = inventionCost.multiply(factor);
 		return inventionCost;
