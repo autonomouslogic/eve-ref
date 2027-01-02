@@ -173,12 +173,7 @@ public class ScrapeStructuresTest {
 
 	@Test
 	void shouldRestoreArchivedStructures() throws InterruptedException {
-		archivedScrape = container(oldStructure()
-				.put("structure_id", 1000000000002L)
-				.put("name", "Archived Structure")
-				.put("first_seen", "2020-01-01T00:00:00Z")
-				.put("last_structure_get", "2020-06-01T00:00:00Z")
-				.put("last_seen_public_structure", "2020-06-01T00:00:00Z"));
+		archivedScrape = archivedStructure();
 		VirtualThreads.onVirtualThread(scrapeStructures::run);
 		verifyScrape(container(jsonMapper
 				.createObjectNode()
@@ -187,6 +182,29 @@ public class ScrapeStructuresTest {
 				.put("first_seen", "2020-01-01T00:00:00Z")
 				.put("last_structure_get", "2020-06-01T00:00:00Z")
 				.put("last_seen_public_structure", "2020-06-01T00:00:00Z")
+				.put("is_public_structure", false)
+				.put("is_gettable_structure", false)
+				.put("is_market_structure", false)));
+	}
+
+	@Test
+	void shouldKeepCurrentDataWhenMergingArchivedStructures() throws InterruptedException {
+		loadPreviousScrape(container(jsonMapper
+				.createObjectNode()
+				.put("structure_id", 1000000000002L)
+				.put("name", "Current Structure")
+				.put("first_seen", "2025-01-01T00:00:00Z")
+				.put("last_structure_get", "2021-01-01T00:00:00Z")
+				.put("last_seen_public_structure", "2021-01-01T00:00:00Z")));
+		archivedScrape = archivedStructure();
+		VirtualThreads.onVirtualThread(scrapeStructures::run);
+		verifyScrape(container(jsonMapper
+				.createObjectNode()
+				.put("structure_id", 1000000000002L)
+				.put("name", "Current Structure")
+				.put("first_seen", "2020-01-01T00:00:00Z")
+				.put("last_structure_get", "2021-01-01T00:00:00Z")
+				.put("last_seen_public_structure", "2021-01-01T00:00:00Z")
 				.put("is_public_structure", false)
 				.put("is_gettable_structure", false)
 				.put("is_market_structure", false)));
@@ -431,6 +449,15 @@ public class ScrapeStructuresTest {
 								.path(
 										"base/structures/history/2020/2020-01-02/structures-2020-01-02_03-04-05.v2.json.bz2")
 								.build());
+	}
+
+	private ObjectNode archivedStructure() {
+		return container(oldStructure()
+				.put("structure_id", 1000000000002L)
+				.put("name", "Archived Structure")
+				.put("first_seen", "2020-01-01T00:00:00Z")
+				.put("last_structure_get", "2020-06-01T00:00:00Z")
+				.put("last_seen_public_structure", "2020-06-01T00:00:00Z"));
 	}
 
 	private void assertFailedWithoutUpload() {
