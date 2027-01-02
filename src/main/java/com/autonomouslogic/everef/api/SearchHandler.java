@@ -94,15 +94,15 @@ public class SearchHandler implements HttpService, Handler {
 	}
 
 	private String extractQ(ServerRequest req) {
-		var uriQuery = req.query();
-		if (uriQuery == null || uriQuery.isEmpty()) {
+		var query = req.query();
+		if (!query.names().contains(Q)) {
 			throwExactlyOneQ();
 		}
-		var rawValues = uriQuery.getAllRaw(Q);
-		if (rawValues.isEmpty() || rawValues.size() != 1) {
+		var values = query.all(Q);
+		if (values.size() != 1) {
 			throwExactlyOneQ();
 		}
-		return uriQuery.first(Q).get();
+		return values.getFirst();
 	}
 
 	private static void throwExactlyOneQ() {

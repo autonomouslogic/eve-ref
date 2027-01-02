@@ -233,8 +233,8 @@ See [OpenAPI spec](https://github.com/autonomouslogic/eve-ref/blob/main/spec/eve
 
 * `product_id` - The desired product type ID
 * `blueprint_id` - The blueprint ID to calculate
-* `me` - The material efficiency of the blueprint
-* `te` - The time efficiency of the blueprint
+* `me` - The material efficiency of the blueprint, from 0 to 10
+* `te` - The time efficiency of the blueprint, from 0 to 20
 * `runs` - The number of runs
 * `decryptor_id` - The decryptor type ID to use
 

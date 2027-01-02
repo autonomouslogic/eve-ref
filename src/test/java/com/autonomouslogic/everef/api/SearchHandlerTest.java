@@ -276,6 +276,19 @@ public class SearchHandlerTest {
 
 	@Test
 	@SneakyThrows
+	void shouldReturn400ForOtherParametersWithoutQ() {
+		var response = HttpClient.newHttpClient()
+				.send(
+						HttpRequest.newBuilder()
+								.uri(new URI("http://localhost:" + API_TEST_PORT + "/v1/search?foo=bar"))
+								.GET()
+								.build(),
+						HttpResponse.BodyHandlers.ofString());
+		assertEquals(400, response.statusCode());
+	}
+
+	@Test
+	@SneakyThrows
 	void shouldReturn400ForEmptyQuery() {
 		var response = HttpClient.newHttpClient()
 				.send(
