@@ -6,6 +6,7 @@ import glob
 import os
 from collections import defaultdict
 
+from qbittorrent import QbittorrentError
 from workflow import STAGING_DIR_NAME, TORRENTS_DIR_NAME, merge_conflicts, verify_sha256sums, verify_signature
 
 SEEDING_STATES = {"uploading", "stalledUP", "queuedUP", "forcedUP"}
@@ -118,8 +119,6 @@ def quick_check(seed_dir, torrents_dir):
 
 def check_qbittorrent(client, torrents, expected_save_path):
     """Returns a problem for each torrent that qBittorrent doesn't seed cleanly from the right path."""
-    from qbittorrent import QbittorrentError
-
     problems = []
     for torrent_id, info in sorted(torrents.items()):
         qbittorrent_id = info["v1_hash"]  # the ID of a v1 torrent

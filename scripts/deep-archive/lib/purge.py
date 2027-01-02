@@ -50,6 +50,7 @@ from workflow import (
     site_path_problem,
     start_log,
     warning,
+    write_text,
 )
 
 LOG_SAMPLE = 20
@@ -135,13 +136,6 @@ class PurgeWorkflow:
 
     def torrents_dir(self):
         return os.path.join(self.seed_dir, TORRENTS_DIR_NAME)
-
-
-def write_text(path, text):
-    """Writes to a temporary file first, so that the file is never incomplete."""
-    with open(path + ".tmp", "w", encoding="utf-8") as f:
-        f.write(text)
-    os.rename(path + ".tmp", path)
 
 
 def read_path_list(path):

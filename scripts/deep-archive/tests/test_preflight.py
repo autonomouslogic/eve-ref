@@ -261,7 +261,11 @@ class CheckTrackersTest(unittest.TestCase):
         return checks
 
     def test_enough_working_passes(self):
-        results = [("udp://a/announce", True, None), ("udp://b/announce", True, None), ("udp://c/announce", False, "timeout")]
+        results = [
+            ("udp://a/announce", True, None),
+            ("udp://b/announce", True, None),
+            ("udp://c/announce", False, "timeout"),
+        ]
         checks = self.check(results, min_working=2)
         self.assertEqual(checks.failed, 0)
 

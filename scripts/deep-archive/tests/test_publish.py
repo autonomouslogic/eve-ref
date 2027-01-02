@@ -32,12 +32,11 @@ ID_OLDER = "everef-eve-online-deep-archive-01"
 ID_NEWER = "everef-eve-online-deep-archive-02"
 
 
-def entry(id_, pub_date, v1_hash="a" * 40, v2_hash="b" * 64, files=2, size=1000):
+def entry(id_, pub_date, v1_hash="a" * 40, files=2, size=1000):
     return {
         "id": id_,
         "torrent_bytes": 12345,
         "v1_info_hash": v1_hash,
-        "v2_info_hash": v2_hash,
         "pub_date": pub_date,
         "files": files,
         "bytes": size,
@@ -52,21 +51,13 @@ def quietly(function, *args):
 
 
 class BuildMagnetTest(unittest.TestCase):
-    def test_v1_and_v2_hash(self):
-        magnet = publish.build_magnet("id", "a" * 40, "b" * 64, ["udp://t1", "udp://t2"])
-        self.assertTrue(magnet.startswith("magnet:?xt=urn:btih:" + "a" * 40))
-        self.assertIn("xt=urn:btmh:1220" + "b" * 64, magnet)
-        self.assertIn("dn=id", magnet)
-        self.assertIn("tr=udp%3A%2F%2Ft1", magnet)
-        self.assertIn("tr=udp%3A%2F%2Ft2", magnet)
-
-    def test_no_v2_hash(self):
-        magnet = publish.build_magnet("id", "a" * 40, None, [])
-        self.assertNotIn("btmh", magnet)
+    def test_hash_name_and_trackers(self):
+        magnet = publish.build_magnet("id", "a" * 40, ["udp://t1", "udp://t2"])
+        self.assertEqual(magnet, f"magnet:?xt=urn:btih:{'a' * 40}&dn=id&tr=udp%3A%2F%2Ft1&tr=udp%3A%2F%2Ft2")
 
     def test_tracker_urls_with_their_own_query_round_trip(self):
         trackers = ["http://t1.example.com/announce?passkey=a&b=c", "udp://t2.example.com:1337/announce"]
-        magnet = publish.build_magnet("id", "a" * 40, None, trackers)
+        magnet = publish.build_magnet("id", "a" * 40, trackers)
         params = urllib.parse.parse_qs(magnet[len("magnet:?") :])
         self.assertEqual(params["tr"], trackers)
         self.assertEqual(params["dn"], ["id"])
@@ -108,7 +99,7 @@ class BuildFeedTest(unittest.TestCase):
 
     def test_adding_a_new_entry_keeps_the_existing_one(self):
         # build_feed always builds the whole feed, so the old entry must come back unchanged.
-        existing = entry("everef-eve-online-deep-archive-00", datetime.datetime(2024, 1, 2, tzinfo=datetime.timezone.utc))
+        existing = entry(format_torrent_id(0), datetime.datetime(2024, 1, 2, tzinfo=datetime.timezone.utc))
         before = ET.fromstring(publish.build_feed([existing]))
         self.assertEqual([item.findtext("title") for item in before.iter("item")], [existing["id"]])
 
@@ -116,7 +107,6 @@ class BuildFeedTest(unittest.TestCase):
             "everef-eve-online-deep-archive-01",
             datetime.datetime(2024, 6, 2, tzinfo=datetime.timezone.utc),
             v1_hash="c" * 40,
-            v2_hash="d" * 64,
         )
         after = ET.fromstring(publish.build_feed([existing, new]))
         items = {item.findtext("title"): item for item in after.iter("item")}
@@ -126,9 +116,7 @@ class BuildFeedTest(unittest.TestCase):
         titles_in_order = [item.findtext("title") for item in after.iter("item")]
         self.assertEqual(titles_in_order, [new["id"], existing["id"]])
         self.assertEqual(items[new["id"]].findtext("guid"), new["v1_info_hash"])
-        self.assertEqual(
-            ET.tostring(items[existing["id"]], encoding="unicode"), ET.tostring(before.find("channel/item"), encoding="unicode")
-        )
+        self.assertEqual(ET.tostring(items[existing["id"]]), ET.tostring(before.find("channel/item")))
 
         body = publish.build_feed([existing, new]).encode("utf-8")
         self.assertEqual(quietly(publish.check_feed_item, body, existing["id"], existing["v1_info_hash"]), [])

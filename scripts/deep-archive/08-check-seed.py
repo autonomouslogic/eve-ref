@@ -28,7 +28,6 @@ from workflow import (  # noqa: E402
 )
 
 STEP = "check-seed"
-SEEDING_STATES = {"uploading", "stalledUP", "queuedUP", "forcedUP"}
 CHECKING_STATES = {"checkingUP", "checkingDL", "checkingResumeData", "allocating", "queuedForChecking"}
 CHECK_POLL_INTERVAL = 5  # seconds
 CHECK_REPORT_INTERVAL = 60  # seconds between progress lines
@@ -40,28 +39,26 @@ def main():
     workflow = Workflow()
     workflow.begin(STEP)
     torrent_id = workflow.torrent_id()
-    seed_done = workflow.read_done("seed")
-    info_hash = seed_done["summary"]["info_hash"]
-    qbittorrent_id = seed_done["summary"]["qbittorrent_id"]
+    info_hash = workflow.read_done("seed")["summary"]["info_hash"]
 
     section("qBittorrent")
     url, api_key = qbittorrent_settings()
     try:
         client = Client(url, api_key)
-        info = client.info(qbittorrent_id)
+        info = client.info(info_hash)
     except QbittorrentError as e:
         fail(f"Can't reach qBittorrent at {url}: {e}")
     if info is None:
-        fail(f"Torrent {qbittorrent_id} isn't in qBittorrent")
+        fail(f"Torrent {info_hash} isn't in qBittorrent")
 
     problems = []
     if info["state"] in CHECKING_STATES:
         try:
-            info = wait_while_checking(client, qbittorrent_id)
+            info = wait_while_checking(client, info_hash)
         except QbittorrentError as e:
             fail(f"Lost qBittorrent while it was checking: {e}")
         if info is None:
-            fail(f"Torrent {qbittorrent_id} disappeared from qBittorrent while it was checking")
+            fail(f"Torrent {info_hash} disappeared from qBittorrent while it was checking")
     progress_pct = info["progress"] * 100
     print(f"State: {info['state']}, progress {progress_pct:.2f}%, downloaded {fmt_bytes(info['downloaded'])}")
     if info["progress"] != 1.0:
@@ -71,10 +68,10 @@ def main():
             f"{fmt_bytes(info['downloaded'])} downloaded: the files on disk didn't match the torrent. "
             "Investigate before re-seeding -- don't just add it again"
         )
-    if info["state"] not in SEEDING_STATES:
-        problems.append(f"state is {info['state']!r}, not a seeding state ({sorted(SEEDING_STATES)})")
+    if info["state"] not in seed_dir.SEEDING_STATES:
+        problems.append(f"state is {info['state']!r}, not a seeding state ({sorted(seed_dir.SEEDING_STATES)})")
     try:
-        files = client.files(qbittorrent_id)
+        files = client.files(info_hash)
     except QbittorrentError as e:
         fail(f"Can't read the torrent's files: {e}")
     with_root_folder = files_with_root_folder(files, torrent_id)
@@ -88,7 +85,7 @@ def main():
 
     section("Trackers")
     try:
-        trackers = client.trackers(qbittorrent_id)
+        trackers = client.trackers(info_hash)
     except QbittorrentError as e:
         fail(f"Can't read trackers: {e}")
     working = working_trackers(trackers)

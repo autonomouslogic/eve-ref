@@ -39,7 +39,6 @@ from workflow import (  # noqa: E402
     error,
     fail,
     fmt_bytes,
-    fmt_count,
     fmt_duration,
     fmt_size,
     join,
@@ -86,16 +85,13 @@ def main():
     check_published(workflow, torrent_id, v1_hash, deep_archive)
 
     section("Torrent info - for the docs")
-    magnet = build_magnet(
-        own_entry["id"], own_entry["v1_info_hash"], own_entry["v2_info_hash"], own_entry["trackers"][:MAGNET_TRACKERS]
-    )
+    magnet = build_magnet(own_entry["id"], own_entry["v1_info_hash"], own_entry["trackers"][:MAGNET_TRACKERS])
     print(f"Torrent: [{torrent_id}.torrent]({torrent_url(torrent_id, 'torrent')})")
     print(f"Files: [{torrent_id}.txt]({torrent_url(torrent_id, 'txt')})")
     print(f"Cutoff: {cutoff}")
     print(f"Size: {fmt_size(own_entry['bytes'])}")
     print(f"Magnet: [Magnet]({magnet})")
     print(f"v1 infohash: {own_entry['v1_info_hash']}")
-    print(f"v2 infohash: {own_entry['v2_info_hash']}")
 
     workflow.complete(
         STEP,
@@ -105,7 +101,6 @@ def main():
             "torrents_in_feed": torrents,
             "feed_backup": feed_backup,
             "v1_info_hash": own_entry["v1_info_hash"],
-            "v2_info_hash": own_entry["v2_info_hash"],
             "data_bytes": own_entry["bytes"],
             "data_files": own_entry["files"],
             "magnet": magnet,
@@ -238,7 +233,6 @@ def read_torrent(deep_archive, tmp_dir, name):
     torrent_id = ti.name()
     if not TORRENT_ID_RE.match(torrent_id):
         fail(f"{name}: torrent name {torrent_id!r} isn't a valid torrent ID")
-    hashes = ti.info_hashes()
     storage = ti.files()
     root_names = root_file_names(torrent_id)
     prefix = torrent_id + "/"
@@ -256,8 +250,7 @@ def read_torrent(deep_archive, tmp_dir, name):
     return {
         "id": torrent_id,
         "torrent_bytes": size,
-        "v1_info_hash": str(hashes.v1) if hashes.has_v1() else None,
-        "v2_info_hash": str(hashes.v2) if hashes.has_v2() else None,
+        "v1_info_hash": str(ti.info_hashes().v1),
         "pub_date": datetime.datetime.fromtimestamp(ti.creation_date(), datetime.timezone.utc),
         "files": files,
         "bytes": data_bytes,
@@ -281,7 +274,7 @@ def feed_description(torrent_id):
 def build_feed(entries):
     items = []
     for e in sorted(entries, key=lambda e: e["pub_date"], reverse=True):
-        magnet = build_magnet(e["id"], e["v1_info_hash"], e["v2_info_hash"], e["trackers"][:MAGNET_TRACKERS])
+        magnet = build_magnet(e["id"], e["v1_info_hash"], e["trackers"][:MAGNET_TRACKERS])
         torrent_link = xml_escape.escape(torrent_url(e["id"], "torrent"))
         items.append(
             f"""    <item>
@@ -309,12 +302,9 @@ def build_feed(entries):
 """
 
 
-def build_magnet(torrent_id, v1_hash, v2_hash, trackers):
+def build_magnet(torrent_id, v1_hash, trackers):
     """The name and the trackers are percent-encoded, because a tracker URL can contain ? or &."""
-    params = [f"xt=urn:btih:{v1_hash}"]
-    if v2_hash:
-        params.append(f"xt=urn:btmh:1220{v2_hash}")
-    params.append(f"dn={urllib.parse.quote(torrent_id, safe='')}")
+    params = [f"xt=urn:btih:{v1_hash}", f"dn={urllib.parse.quote(torrent_id, safe='')}"]
     params += [f"tr={urllib.parse.quote(t, safe='')}" for t in trackers]
     return "magnet:?" + "&".join(params)
 

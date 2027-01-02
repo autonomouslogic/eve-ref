@@ -221,8 +221,8 @@ def qbittorrent_settings():
 
 def qbittorrent_save_path(seed_dir):
     """
-    SEED_DIR as qBittorrent sees it, without a slash at the end, as qBittorrent reports it. With Docker this path may not
-    exist here, so it isn't checked.
+    SEED_DIR as qBittorrent sees it, without a slash at the end, as qBittorrent reports it. It isn't checked, because with
+    Docker this path may not exist here.
     """
     return os.environ.get("QBITTORRENT_SAVE_PATH", "").strip().rstrip("/") or seed_dir
 
@@ -429,7 +429,7 @@ class Workflow:
         with open(path, encoding="utf-8") as f:
             return json.load(f)
 
-    def begin(self, step, dry_run=False):
+    def begin(self, step):
         """Locks SCRATCH_DIR, checks that the step may run, and starts the log."""
         if step not in STEPS or step in MANUAL_STEPS:
             raise ValueError(f"unknown scripted step: {step}")
@@ -446,8 +446,6 @@ class Workflow:
                 fail(f"Earlier step {step_name(previous)} has not completed yet ({self.done_path(previous)} missing)")
         find = self.read_done("find")
         subject = find["torrent_id"] if find else None
-        if dry_run:
-            subject = f"{subject} (dry run)" if subject else "(dry run)"
         start_log(self.scratch_dir, step, subject)
         print_env_overrides()
 
@@ -460,10 +458,7 @@ class Workflow:
             "summary": summary,
         }
         path = self.done_path(step)
-        tmp = path + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            f.write(json.dumps(record, indent=2, sort_keys=True) + "\n")
-        os.rename(tmp, path)
+        write_text(path, json.dumps(record, indent=2, sort_keys=True) + "\n")
         return path
 
     def torrent_id(self):
@@ -598,6 +593,18 @@ def merge_conflicts(new_paths, existing_paths=()):
             reported.add(pair)
             problems.append(f"{pair[0]!r} is a file, but {pair[1]!r} needs it as a folder: can't be both")
     return problems
+
+
+def folder_of(path):
+    """The folder of a site path. It's empty for a file at the site root."""
+    return path.rpartition("/")[0]
+
+
+def write_text(path, text):
+    """Writes to a temporary file first, so that the file is never incomplete."""
+    with open(path + ".tmp", "w", encoding="utf-8") as f:
+        f.write(text)
+    os.rename(path + ".tmp", path)
 
 
 def join(base, path):
@@ -803,14 +810,3 @@ def render_comment(torrent_id):
     if sequence is None:
         fail(f"Not a torrent ID: {torrent_id}")
     return load_comment_template().format(sequence=f"{sequence:02d}")
-
-
-def read_listing_gz(path):
-    import gzip
-
-    paths = set()
-    with gzip.open(path, "rt", encoding="utf-8") as f:
-        for line in f:
-            if line.strip():
-                paths.add(json.loads(line)["path"])
-    return paths

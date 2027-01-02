@@ -43,7 +43,6 @@ from workflow import (  # noqa: E402
     PIECE_SIZE,
     YEAR_DIR_RE,
     TORRENT_EXCLUDE,
-    TORRENT_ID_PREFIX,
     TORRENT_ID_RE,
     TORRENT_INCLUDE,
     TORRENTS_DIR_NAME,
@@ -57,6 +56,7 @@ from workflow import (  # noqa: E402
     fmt_count,
     fmt_duration,
     fmt_size,
+    folder_of,
     iso,
     join,
     lsjson,
@@ -65,6 +65,7 @@ from workflow import (  # noqa: E402
     rclone,
     section,
     torrent_excluded,
+    write_text,
 )
 
 STEP = "find"
@@ -86,6 +87,7 @@ LIMIT_NAMES = {
     "torrent": "over the .torrent size limit: left out",
     "bytes": "reached the data size limit: last date taken",
 }
+
 
 class Obj:
     """One file in the bucket. The selection uses date. dated_by tells where the date came from."""
@@ -157,7 +159,7 @@ def main():
         )
 
     section("Merge check")
-    existing = existing_seed_paths(workflow.seed_dir)
+    existing = list(seed_dir.disk_paths(workflow.seed_dir))
     selected_paths = [o.path for o in selected]
     already_on_disk = sorted(set(selected_paths) & set(existing))
     if already_on_disk:
@@ -259,27 +261,6 @@ def list_remote(data_remote, progress_seconds):
         f"Listed {fmt_count(len(listing))} files ({fmt_bytes(total)}) in {fmt_duration(time.monotonic() - started)}"
     )
     return list(listing.values())
-
-
-def existing_seed_paths(seed_dir):
-    """The data paths already in SEED_DIR, without dot-folders and the root files of torrents."""
-    from workflow import STAGING_DIR_NAME, TORRENTS_DIR_NAME
-
-    skip_top = {STAGING_DIR_NAME, TORRENTS_DIR_NAME}
-    paths = []
-    for dirpath, dirnames, filenames in os.walk(seed_dir, followlinks=False):
-        rel_dir = os.path.relpath(dirpath, seed_dir)
-        parts = [] if rel_dir == "." else rel_dir.split(os.sep)
-        if parts and (parts[0] in skip_top or parts[0].startswith(".")):
-            dirnames[:] = []
-            continue
-        dirnames[:] = [d for d in dirnames if not d.startswith(".")]
-        for name in filenames:
-            if name.startswith(TORRENT_ID_PREFIX):
-                continue
-            rel = f"{rel_dir}/{name}" if rel_dir != "." else name
-            paths.append(rel.replace(os.sep, "/"))
-    return paths
 
 
 def load_local_torrents(torrents_dir):
@@ -415,10 +396,6 @@ def history_folders(listing, excludes, includes):
 
 def is_torrent_id(name):
     return bool(TORRENT_ID_RE.match(name))
-
-
-def folder_of(path):
-    return path.rsplit("/", 1)[0] if "/" in path else ""
 
 
 def folder_indexes(files, indexes):
@@ -793,11 +770,6 @@ def render_log(scan, selected):
             lines.append(f"{title}: {len(paths)}, e.g.")
             lines.extend(f"  {p}" for p in paths[:LOG_SAMPLE])
     return "\n".join(lines) + "\n"
-
-
-def write_text(path, text):
-    with open(path, "w", encoding="utf-8") as f:
-        f.write(text)
 
 
 if __name__ == "__main__":

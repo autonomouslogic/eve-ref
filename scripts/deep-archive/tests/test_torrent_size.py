@@ -139,7 +139,7 @@ class RealTorrentTest(unittest.TestCase):
 
     def test_estimate_scales_with_many_small_files(self):
         # Many small dated files, like a real selection.
-        files = {f"market-orders/history/2022/{month:02d}/{day:02d}/orders.csv.bz2": 5000 for month in range(1, 4) for day in range(1, 29)}
+        files = {f"market-orders/history/2022/{day:03d}/orders.csv.bz2": 5000 for day in range(1, 85)}
         actual_bytes, estimate = self._build(files)
         self.assertGreaterEqual(estimate.bytes, actual_bytes)
         self.assertLess(estimate.bytes - actual_bytes, FIXED_BYTES)

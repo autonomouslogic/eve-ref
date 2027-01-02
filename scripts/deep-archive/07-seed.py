@@ -19,8 +19,8 @@ import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "lib"))
 import merge  # noqa: E402
+import seed_dir  # noqa: E402
 from qbittorrent import Client, QbittorrentError  # noqa: E402
-from qbittorrent import torrent_id as qbittorrent_torrent_id  # noqa: E402
 from workflow import (  # noqa: E402
     Workflow,
     error,
@@ -33,6 +33,7 @@ from workflow import (  # noqa: E402
     section,
     verify_signature,
     warning,
+    write_text,
 )
 
 STEP = "seed"
@@ -46,9 +47,7 @@ def main():
     workflow = Workflow()
     workflow.begin(STEP)
     torrent_id = workflow.torrent_id()
-    make_torrent = workflow.read_done("make-torrent")
-    v1_hash = make_torrent["summary"]["v1_info_hash"]
-    qbittorrent_id = qbittorrent_torrent_id(v1_hash, make_torrent["summary"]["v2_info_hash"])
+    v1_hash = workflow.read_done("make-torrent")["summary"]["v1_info_hash"]
     torrent_path = os.path.join(workflow.scratch_dir, f"{torrent_id}.torrent")
     content_dir = workflow.content_dir(torrent_id)
 
@@ -63,7 +62,8 @@ def main():
 
     section("Torrent entries")
     check_torrent_identity(torrent_path, torrent_id, v1_hash)
-    entries = read_torrent_entries(torrent_path)
+    _name, files = seed_dir.read_torrent_entries(torrent_path)
+    entries = [(path, size, mtime) for path, (size, mtime) in files.items()]
     print(f"{fmt_count(len(entries))} files in the torrent (data and root files)")
 
     section("Merge plan")
@@ -86,7 +86,8 @@ def main():
     except merge.MergeError as e:
         fail(str(e))
     merge.remove_empty_staging_dirs(content_dir)
-    print(f"Linked {fmt_count(len(plan))} files into {workflow.seed_dir}, removed {fmt_count(len(removed))} staging copies")
+    print(f"Linked {fmt_count(len(plan))} files into {workflow.seed_dir}")
+    print(f"Removed {fmt_count(len(removed))} staging copies")
     report_leftovers(content_dir)
 
     section("qBittorrent")
@@ -100,13 +101,13 @@ def main():
 
     section("Add torrent")
     save_path = qbittorrent_save_path(workflow.seed_dir)
-    info = add_torrent(client, qbittorrent_id, torrent_path, save_path)
-    print(f"{qbittorrent_id}: state {info['state']}, {info['num_seeds']} seeds reported")
+    info = add_torrent(client, v1_hash, torrent_path, save_path)
+    print(f"{v1_hash}: state {info['state']}, {info['num_seeds']} seeds reported")
 
     section("Read back")
     if info["save_path"] != save_path:
         fail(f"qBittorrent has the torrent with the save path {info['save_path']}, expected {save_path}")
-    check_no_subfolder(client, qbittorrent_id, entries)
+    check_no_subfolder(client, v1_hash, entries)
     print(f"qBittorrent reports {fmt_count(len(entries))} files with no subfolder, matching the merged layout")
 
     print("qBittorrent checks the files itself when a torrent is added. Run 08-check-seed once it reaches 100%.")
@@ -116,7 +117,6 @@ def main():
         torrent_id,
         {
             "info_hash": v1_hash,
-            "qbittorrent_id": qbittorrent_id,
             "save_path": save_path,
             "content_layout": "NoSubfolder",
             "merged_files": len(plan),
@@ -154,23 +154,6 @@ def check_torrent_identity(torrent_path, torrent_id, expected_v1_hash):
         fail(f"{torrent_path}: v1 info-hash {v1_hash}, expected {expected_v1_hash} (05-make-torrent's)")
 
 
-def read_torrent_entries(torrent_path):
-    """
-    Returns (path, size, modification time) for every file in the torrent. It reads the bencoded data, because
-    libtorrent doesn't return modification times.
-    """
-    import libtorrent as lt
-
-    with open(torrent_path, "rb") as f:
-        data = f.read()
-    info = lt.bdecode(data)[b"info"]
-    entries = []
-    for file_e in info[b"files"]:
-        path = "/".join(part.decode("utf-8") for part in file_e[b"path"])
-        entries.append((path, file_e[b"length"], file_e[b"mtime"]))
-    return entries
-
-
 def load_or_build_plan(plan_path, content_dir, seed_dir, entries):
     """
     Returns the saved merge plan from an earlier run, or builds and saves a new one. The plan can't be built again after
@@ -183,10 +166,7 @@ def load_or_build_plan(plan_path, content_dir, seed_dir, entries):
         plan = merge.build_plan(content_dir, seed_dir, entries)
     except merge.MergeError as e:
         fail(str(e))
-    tmp = plan_path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(plan, f, indent=2, sort_keys=True)
-    os.rename(tmp, plan_path)
+    write_text(plan_path, json.dumps(plan, indent=2, sort_keys=True))
     return plan
 
 
@@ -200,27 +180,27 @@ def report_leftovers(content_dir):
         warning(f"  {path}")
 
 
-def add_torrent(client, qbittorrent_id, torrent_path, save_path):
+def add_torrent(client, v1_hash, torrent_path, save_path):
     """Adds the torrent, unless an earlier run did. Returns its info from qBittorrent."""
     try:
-        info = client.info(qbittorrent_id)
+        info = client.info(v1_hash)
         if info is not None:
             print("Already in qBittorrent from an earlier run, not added again")
             return info
         print(f"Adding {torrent_path}, save path {save_path}, content layout NoSubfolder")
         client.add_torrent_file(torrent_path, save_path, "NoSubfolder")
-        info = wait_for(client, qbittorrent_id)
+        info = wait_for(client, v1_hash)
     except QbittorrentError as e:
         fail(f"Can't add the torrent to qBittorrent: {e}")
     if info is None:
-        fail(f"qBittorrent didn't report {qbittorrent_id} within {WAIT_TIMEOUT}s")
+        fail(f"qBittorrent didn't report {v1_hash} within {WAIT_TIMEOUT}s")
     return info
 
 
-def check_no_subfolder(client, qbittorrent_id, entries):
+def check_no_subfolder(client, v1_hash, entries):
     """Checks that qBittorrent uses the NoSubfolder layout."""
     try:
-        reported = client.files(qbittorrent_id)
+        reported = client.files(v1_hash)
     except QbittorrentError as e:
         fail(f"Can't read the torrent's files back from qBittorrent: {e}")
     reported_names = sorted(f["name"].replace("\\", "/") for f in reported)

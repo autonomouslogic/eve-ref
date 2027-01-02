@@ -17,14 +17,6 @@ class QbittorrentError(Exception):
     """Any failure to talk to qBittorrent. The client raises nothing else."""
 
 
-def torrent_id(v1_hash, v2_hash):
-    """
-    The ID of a torrent in the Web API. This is the v2 info-hash cut to 20 bytes if there is one, or else the v1
-    info-hash.
-    """
-    return v2_hash[:40] if v2_hash else v1_hash
-
-
 def check_added(text):
     """
     Raises QbittorrentError unless the torrent was added. qBittorrent 5.2 and later answer with JSON. Older versions
@@ -88,7 +80,7 @@ class Client:
     def build_info(self):
         return self._get_json("/api/v2/app/buildInfo")
 
-    def add_torrent_file(self, torrent_path, save_path, content_layout, category=None):
+    def add_torrent_file(self, torrent_path, save_path, content_layout):
         """
         Adds a .torrent that uses the files in save_path. With the content layout "NoSubfolder" the files are directly
         in save_path. With "Original" they are in a folder with the name of the torrent.
@@ -102,8 +94,6 @@ class Client:
             ("skip_checking", "false"),
             ("contentLayout", content_layout),
         ]
-        if category:
-            fields.append(("category", category))
         parts = []
         for name, value in fields:
             parts.append(f"--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n")
@@ -126,14 +116,3 @@ class Client:
 
     def files(self, info_hash):
         return self._get_json("/api/v2/torrents/files", hash=info_hash)
-
-    def recheck(self, info_hash):
-        self._request("POST", "/api/v2/torrents/recheck", data=urllib.parse.urlencode({"hashes": info_hash}).encode())
-
-    def set_super_seeding(self, info_hash, enable):
-        """This has no effect until the torrent is a seed."""
-        self._request(
-            "POST",
-            "/api/v2/torrents/setSuperSeeding",
-            data=urllib.parse.urlencode({"hashes": info_hash, "value": "true" if enable else "false"}).encode(),
-        )

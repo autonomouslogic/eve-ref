@@ -26,6 +26,7 @@ from purge import (  # noqa: E402
     LOG_SAMPLE,
     NO_SEED_COPY,
     NEVER_PURGE,
+    RECENT,
     PurgeWorkflow,
     describe,
     keep_from_year,
@@ -33,7 +34,6 @@ from purge import (  # noqa: E402
     load_state,
     plan_purge,
     total_bytes,
-    write_text,
 )
 from workflow import (  # noqa: E402
     classify_path,
@@ -46,6 +46,7 @@ from workflow import (  # noqa: E402
     iso,
     ok,
     section,
+    write_text,
 )
 
 STEP = "find"
@@ -163,7 +164,7 @@ def render_report(summary):
         lines.append("  (none)")
     for reason, row in summary["stays"].items():
         lines.append(f"  {reason}: {fmt_count(row['files'])} files, {fmt_bytes(row['bytes'])}")
-        if reason not in ("this or the previous year",):
+        if reason != RECENT:
             lines += [f"    {path}" for path in row["examples"]]
     return "\n".join(lines) + "\n"
 

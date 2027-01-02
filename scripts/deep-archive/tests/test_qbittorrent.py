@@ -17,17 +17,17 @@ from fakes import BROKEN_ANSWERS, RawServer  # noqa: E402
 class ClientAuthTest(unittest.TestCase):
     def requests(self, api_key, url="http://localhost:8080"):
         with patch.object(qbittorrent.urllib.request, "urlopen") as urlopen:
-            urlopen.return_value.__enter__.return_value.read.return_value = b"v5.2.0"
+            urlopen.return_value.__enter__.return_value.read.return_value = b"[]"
             client = qbittorrent.Client(url, api_key)
             client.version()
-            client.recheck("abc")
+            client.info("abc")
         return [call.args[0] for call in urlopen.call_args_list]
 
     def test_api_key_sends_bearer_header_on_every_request(self):
         requests = self.requests("qbt_key")
         self.assertEqual(
             [r.full_url for r in requests],
-            ["http://localhost:8080/api/v2/app/version", "http://localhost:8080/api/v2/torrents/recheck"],
+            ["http://localhost:8080/api/v2/app/version", "http://localhost:8080/api/v2/torrents/info?hashes=abc"],
         )
         self.assertEqual([r.get_header("Authorization") for r in requests], ["Bearer qbt_key", "Bearer qbt_key"])
 
@@ -112,24 +112,12 @@ class ErrorTest(unittest.TestCase):
         self.assert_fails("http://localhost:80a")
 
 
-class SetSuperSeedingTest(unittest.TestCase):
-    def set_super_seeding(self, info_hash, enable):
-        with patch.object(qbittorrent.urllib.request, "urlopen") as urlopen:
-            urlopen.return_value.__enter__.return_value.read.return_value = b""
-            qbittorrent.Client("http://localhost:8080", "qbt_key").set_super_seeding(info_hash, enable)
-        return urlopen.call_args.args[0]
+class CallsTest(unittest.TestCase):
+    def test_cant_remove_or_stop_a_torrent(self):
+        # SEED_DIR can have the only copy of the data. Add a call here only if it can't lose data.
+        calls = {name for name in vars(qbittorrent.Client) if not name.startswith("_")}
+        self.assertEqual(calls, {"version", "build_info", "add_torrent_file", "info", "trackers", "files"})
 
-    def test_enabling_posts_hashes_and_value_true(self):
-        request = self.set_super_seeding("abc", True)
-        self.assertEqual(request.full_url, "http://localhost:8080/api/v2/torrents/setSuperSeeding")
-        self.assertEqual(request.data, b"hashes=abc&value=true")
-
-    def test_disabling_posts_value_false(self):
-        request = self.set_super_seeding("abc", False)
-        self.assertEqual(request.data, b"hashes=abc&value=false")
-
-
-class FilesTest(unittest.TestCase):
     def test_reads_files(self):
         with patch.object(qbittorrent.urllib.request, "urlopen") as urlopen:
             urlopen.return_value.__enter__.return_value.read.return_value = (
@@ -138,19 +126,6 @@ class FilesTest(unittest.TestCase):
             files = qbittorrent.Client("http://localhost:8080", "qbt_key").files("abc")
         self.assertEqual(urlopen.call_args.args[0].full_url, "http://localhost:8080/api/v2/torrents/files?hash=abc")
         self.assertEqual(files, [{"name": "a/b.csv", "size": 10, "progress": 1.0}])
-
-
-class TorrentIdTest(unittest.TestCase):
-    V1 = "a" * 40
-    V2 = "0123456789abcdef" * 4
-
-    def test_hybrid_is_truncated_v2(self):
-        # qBittorrent's torrent ID is libtorrent's info_hash_t::get_best(): the v2 hash, truncated to 20 bytes.
-        # torrents/info?hashes= matches only that ID, so a hybrid torrent isn't found by its v1 hash.
-        self.assertEqual(qbittorrent.torrent_id(self.V1, self.V2), self.V2[:40])
-
-    def test_v1_only_is_v1(self):
-        self.assertEqual(qbittorrent.torrent_id(self.V1, None), self.V1)
 
 
 if __name__ == "__main__":

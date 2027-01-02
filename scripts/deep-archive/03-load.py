@@ -36,6 +36,7 @@ from workflow import (  # noqa: E402
     fmt_bytes,
     fmt_count,
     fmt_duration,
+    folder_of,
     index_tar_name,
     iso,
     local_copy_dir,
@@ -48,6 +49,7 @@ from workflow import (  # noqa: E402
     site_path_problem,
     verify_sha256sums,
     warning,
+    write_text,
 )
 
 STEP = "load"
@@ -64,10 +66,6 @@ PROGRESS_INTERVAL = 30  # seconds
 REFLINK_BATCH = 500
 
 LOG_SAMPLE = 20
-
-
-def folder_of(path):
-    return path.rsplit("/", 1)[0]
 
 
 class Selected:
@@ -252,10 +250,7 @@ def main():
         "generated_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "files": manifest_files,
     }
-    tmp = manifest_path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as out:
-        out.write(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
-    os.rename(tmp, manifest_path)
+    write_text(manifest_path, json.dumps(manifest, indent=2, sort_keys=True) + "\n")
     print(f"{fmt_count(len(manifest_files))} files in {manifest_path}")
 
     section("Checksum file")
@@ -391,11 +386,8 @@ def check_index_tar(tar_path, index_dir, indexes):
 
 def write_sha256sums(path, manifest_files):
     """Writes the checksum file in the format of sha256sum, sorted by path."""
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        for entry in sorted(manifest_files, key=lambda e: e["path"]):
-            f.write(f"{entry['sha256']}  {entry['path']}\n")
-    os.rename(tmp, path)
+    entries = sorted(manifest_files, key=lambda e: e["path"])
+    write_text(path, "".join(f"{entry['sha256']}  {entry['path']}\n" for entry in entries))
 
 
 def write_files_from(list_path, paths):

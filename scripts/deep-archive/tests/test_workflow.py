@@ -3,9 +3,7 @@ Tests for lib/workflow.py.
 """
 
 import contextlib
-import gzip
 import io
-import json
 import os
 import re
 import sys
@@ -23,6 +21,7 @@ from workflow import (  # noqa: E402
     STEPS,
     classify_path,
     file_list_problems,
+    folder_of,
     format_torrent_id,
     index_tar_name,
     iso,
@@ -33,13 +32,13 @@ from workflow import (  # noqa: E402
     previous_scripted_step,
     print_env_overrides,
     qbittorrent_save_path,
-    read_listing_gz,
     render_comment,
     root_file_names,
     site_path_problem,
     step_name,
     torrent_excluded,
     torrent_sequence,
+    write_text,
 )
 
 
@@ -168,6 +167,29 @@ class TorrentExcludedTest(unittest.TestCase):
         self.assertTrue(self.excluded("deep-archive/everef-eve-online-deep-archive-00.txt"))
 
 
+class FolderOfTest(unittest.TestCase):
+    def test_folder(self):
+        self.assertEqual(folder_of("a/b/c.json"), "a/b")
+
+    def test_site_root(self):
+        self.assertEqual(folder_of("index.json"), "")
+
+
+class WriteTextTest(unittest.TestCase):
+    def test_an_interrupted_write_keeps_the_old_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "x.done")
+            write_text(path, "old")
+            with self.assertRaises(TypeError):
+                write_text(path, None)
+            with open(path, encoding="utf-8") as f:
+                self.assertEqual(f.read(), "old")
+            write_text(path, "new")
+            with open(path, encoding="utf-8") as f:
+                self.assertEqual(f.read(), "new")
+            self.assertEqual(os.listdir(tmp), ["x.done"])
+
+
 class RenderCommentTest(unittest.TestCase):
     def test_includes_the_two_digit_sequence_number(self):
         comment = render_comment(format_torrent_id(7))
@@ -241,7 +263,7 @@ class FileListProblemsTest(unittest.TestCase):
         self.assertIn("torrent ID", problem)
 
     def test_deep_archive_path(self):
-        self.assertIn("deep-archive/", site_path_problem("deep-archive/everef-eve-online-deep-archive-2024-01-01.torrent"))
+        self.assertIn("deep-archive/", site_path_problem("deep-archive/everef-eve-online-deep-archive-00.torrent"))
 
     def test_dot_segment(self):
         self.assertIn("segment", site_path_problem("a/../b.txt"))
@@ -306,24 +328,6 @@ class MergeConflictsTest(unittest.TestCase):
 
     def test_unrelated_paths_are_not_folder_conflicts(self):
         self.assertEqual(merge_conflicts(["a/b", "a/bc"]), [])
-
-
-class ReadListingGzTest(unittest.TestCase):
-    def test_reads_paths_written_by_find(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            path = os.path.join(tmp, "listing.jsonl.gz")
-            with gzip.open(path, "wt", encoding="utf-8") as f:
-                f.write(json.dumps({"path": "a/b.txt", "size": 1, "last_modified": "2024-01-01T00:00:00Z"}) + "\n")
-                f.write(json.dumps({"path": "c/d.txt", "size": 2, "last_modified": "2024-01-02T00:00:00Z"}) + "\n")
-            self.assertEqual(read_listing_gz(path), {"a/b.txt", "c/d.txt"})
-
-    def test_skips_blank_lines(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            path = os.path.join(tmp, "listing.jsonl.gz")
-            with gzip.open(path, "wt", encoding="utf-8") as f:
-                f.write(json.dumps({"path": "a/b.txt", "size": 1, "last_modified": "2024-01-01T00:00:00Z"}) + "\n")
-                f.write("\n")
-            self.assertEqual(read_listing_gz(path), {"a/b.txt"})
 
 
 class LoadEnvTest(unittest.TestCase):

@@ -104,10 +104,9 @@ class ReadTorrentEntriesTest(RealTorrentTestCase):
         torrent_path = self.build_torrent(
             {"a/b.csv": (10, MTIME), f"{self.TORRENT_ID}-README.md": (5, MTIME + 1)}
         )
-        entries = seed.read_torrent_entries(torrent_path)
-        self.assertEqual(
-            sorted(entries), sorted([("a/b.csv", 10, MTIME), (f"{self.TORRENT_ID}-README.md", 5, MTIME + 1)])
-        )
+        name, files = seed.seed_dir.read_torrent_entries(torrent_path)
+        self.assertEqual(name, self.TORRENT_ID)
+        self.assertEqual(files, {"a/b.csv": (10, MTIME), f"{self.TORRENT_ID}-README.md": (5, MTIME + 1)})
 
 
 class CheckTorrentIdentityTest(RealTorrentTestCase):

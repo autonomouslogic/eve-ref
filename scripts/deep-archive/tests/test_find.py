@@ -485,40 +485,5 @@ class ChooseCutoffTest(unittest.TestCase):
         self.assertEqual(cut.too_new, [1, 10])
 
 
-class ExistingSeedPathsTest(unittest.TestCase):
-    def write(self, root, rel):
-        path = os.path.join(root, *rel.split("/"))
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w", encoding="utf-8") as f:
-            f.write("x")
-
-    def test_data_paths_found(self):
-        with tempfile.TemporaryDirectory() as seed_dir:
-            self.write(seed_dir, "market-orders/history/2022/a.csv.bz2")
-            self.write(seed_dir, "fuzzwork/ordersets/b.csv.gz")
-            self.assertEqual(
-                sorted(find.existing_seed_paths(seed_dir)),
-                ["fuzzwork/ordersets/b.csv.gz", "market-orders/history/2022/a.csv.bz2"],
-            )
-
-    def test_staging_and_torrents_folders_skipped(self):
-        with tempfile.TemporaryDirectory() as seed_dir:
-            self.write(seed_dir, ".staging/everef-eve-online-deep-archive-00/a.csv.bz2")
-            self.write(seed_dir, ".torrents/everef-eve-online-deep-archive-00.torrent")
-            self.write(seed_dir, "market-orders/a.csv.bz2")
-            self.assertEqual(find.existing_seed_paths(seed_dir), ["market-orders/a.csv.bz2"])
-
-    def test_root_files_skipped(self):
-        with tempfile.TemporaryDirectory() as seed_dir:
-            self.write(seed_dir, "everef-eve-online-deep-archive-00-README.md")
-            self.write(seed_dir, "everef-eve-online-deep-archive-00.sha256")
-            self.write(seed_dir, "market-orders/a.csv.bz2")
-            self.assertEqual(find.existing_seed_paths(seed_dir), ["market-orders/a.csv.bz2"])
-
-    def test_empty_seed_dir(self):
-        with tempfile.TemporaryDirectory() as seed_dir:
-            self.assertEqual(find.existing_seed_paths(seed_dir), [])
-
-
 if __name__ == "__main__":
     unittest.main()

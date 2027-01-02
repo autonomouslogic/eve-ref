@@ -40,7 +40,6 @@ from purge import (  # noqa: E402
     read_path_list,
     total_bytes,
     verify_list,
-    write_text,
 )
 from workflow import (  # noqa: E402
     data_remote,
@@ -51,6 +50,7 @@ from workflow import (  # noqa: E402
     section,
     site_path_problem,
     warning,
+    write_text,
 )
 
 STEP = "delete"

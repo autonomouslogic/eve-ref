@@ -37,6 +37,7 @@ from workflow import (  # noqa: E402
     torrent_excluded,
     torrent_sequence,
     verify_signature,
+    write_text,
 )
 
 STEP = "make-torrent"
@@ -139,10 +140,7 @@ def main():
     problems = file_list_problems("".join(p + "\n" for p in paths))
     if problems:
         fail(f"Generated file list is malformed: {problems[0]}")
-    tmp = txt_path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        f.writelines(p + "\n" for p in paths)
-    os.rename(tmp, txt_path)
+    write_text(txt_path, "".join(p + "\n" for p in paths))
     print(f"Written: {txt_path} ({fmt_count(len(paths))} data files)")
 
     section("Check")
@@ -163,7 +161,6 @@ def main():
             "torrent_bytes": len(data),
             "data_files": len(paths),
             "v1_info_hash": v1_hash,
-            "v2_info_hash": None,
             "trackers": trackers,
             "creator": creator,
             "libtorrent_version": lt.__version__,
@@ -175,7 +172,9 @@ def main():
 
 
 def hashing_progress(num_pieces, piece_size):
-    """Returns a callback for set_piece_hashes that prints the progress. libtorrent calls it once per piece, in any order."""
+    """
+    Returns a callback for set_piece_hashes that prints the progress. libtorrent calls it once per piece, in any order.
+    """
     started = time.monotonic()
     state = {"done": 0, "printed": started}
 
@@ -271,7 +270,7 @@ def check_torrent(
     if [t.tier for t in actual] != list(range(len(trackers))):
         problems.append(f"trackers aren't one per tier in order: tiers {[t.tier for t in actual]}")
     if ti.comment() != comment:
-        problems.append(f"comment doesn't match comment-template.txt rendered with the sequence number:\n{ti.comment()}")
+        problems.append(f"comment doesn't match comment-template.txt with the sequence number:\n{ti.comment()}")
 
     prefix = torrent_id + "/"
     storage = ti.files()
@@ -403,10 +402,7 @@ def write_readme(path, torrent_id, cutoff):
     with open(README_TEMPLATE, encoding="utf-8") as f:
         template = f.read()
     text = template.format(id=torrent_id, sequence=f"{torrent_sequence(torrent_id):02d}", cutoff=cutoff)
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        f.write(text)
-    os.rename(tmp, path)
+    write_text(path, text)
 
 
 def copy_checksum_files(scratch_dir, content_dir, torrent_id):

@@ -49,7 +49,6 @@ OLD = int(datetime.datetime(2023, 5, 1, tzinfo=datetime.timezone.utc).timestamp(
 LAST_YEAR = int(datetime.datetime(2025, 5, 1, tzinfo=datetime.timezone.utc).timestamp())
 THIS_YEAR = int(datetime.datetime(2026, 5, 1, tzinfo=datetime.timezone.utc).timestamp())
 FIRST_KEPT_YEAR = 2025
-TODAY = datetime.date(2026, 11, 14)
 
 OLD_FILE = "market-orders/history/2023/2023-05-01/market-orders-2023-05-01_00-00-00.v3.csv.bz2"
 OLD_FILE_2 = "public-contracts/history/2023/2023-05-01/public-contracts-2023-05-01_00-00-00.v2.dat.bz2"
@@ -371,7 +370,7 @@ class IndexOnlyFoldersTest(unittest.TestCase):
 class PublishedProblemsTest(unittest.TestCase):
     PATHS = ["a/1", "a/2"]
 
-    def problems(self, torrent=b"t", published=b"t", listing="a/1\na/2\n"):
+    def problems(self, published=b"t", listing="a/1\na/2\n"):
         return purge.published_problems(ID, b"t", published, listing, self.PATHS)
 
     def test_matching(self):
