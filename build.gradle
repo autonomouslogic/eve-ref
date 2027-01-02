@@ -334,6 +334,10 @@ gitSemVer {
 	buildMetadataSeparator.set("-")
 }
 
+distTar {
+	archiveFileName = "eve-ref.tar"
+}
+
 application {
 	mainClass = mainClassName
 	applicationDefaultJvmArgs = [

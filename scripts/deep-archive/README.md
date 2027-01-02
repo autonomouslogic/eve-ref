@@ -30,8 +30,7 @@ Copy `torrents.env.example` to `torrents.env` and fill it in (Appendix B).
 ## Tests
 
 `make test-deep-archive` (from the repo root) runs `tests/`, standard library only. The tests that need libtorrent are
-skipped without it, as they are in the Docker fallback used when there's no `python3`. CI installs it, so they all
-run there.
+skipped without it, as they are in the Docker image that `make` uses. CI installs it, so they all run there.
 
 ## Procedure
 

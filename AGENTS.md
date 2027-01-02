@@ -77,6 +77,17 @@ EVE Ref (https://everef.net/) is a reference site for the game EVE Online. This 
 ## Build & Test
 
 The `Makefile` is the entry point for most tasks; it wraps Gradle and the `ui/` npm scripts.
+Run `make help` to list all targets. Give each new target its own `.PHONY` line and a `## description`, which
+`make help` prints.
+
+Targets that build something are real files with real prerequisites, so unchanged inputs skip the build. Their `.PHONY`
+targets (`dist`, `specs`, `build-ui` and so on) only proxy to them. Use `make -B <target>` to force a rebuild. The
+committed generated files (`spec/*.yaml`, `ui/*-openapi/`) are tracked by stamps in `build/`, because Git does not
+preserve modification times. Docker images are not files, so `make docker` always runs and relies on Docker's own cache.
+
+Recipes that need Java, Node or Python go through `$(RUN)`. It runs the command directly in GitHub Actions, and in the
+`autonomouslogic/base-image` Docker image everywhere else. To skip Docker, run `GITHUB_ACTIONS=true make <target>`.
+Docker uses its own Gradle home, `/tmp/eve-ref-gradle`, so that Gradle daemons on the host don't lock it.
 
 Java build requires jOOQ classes to exist first. `make` targets that need them depend on
 `generate-database`, which runs `./gradlew database:compileJava database:generateJooq`. **Run
@@ -85,19 +96,18 @@ generated jOOQ sources.
 
 - Full test suite: `make test` (Java + UI). Java only: `make test-java`. UI only: `make test-ui`.
 - Deep Archive scripts: `make test-deep-archive` runs the Python unit tests in `scripts/deep-archive/tests/`
-  (stdlib `unittest`, no packages needed) with the local `python3`, or in the `python:3.12-slim` image if there is
-  none. Not part of `make test`.
+  (stdlib `unittest`, no packages needed). Not part of `make test`.
 - Single Java test: `./gradlew test --tests "com.autonomouslogic.everef.cli.SomeTest"`
   (run `make generate-database` first).
 - Format (required before committing): `make format` — runs `./gradlew spotlessApply` (palantir Java
   format, **indentation is tabs**, not spaces) plus UI eslint `--fix`.
 - Lint check: `make lint` (`spotlessCheck` + UI eslint).
-- Build distribution: `make dist` (`./gradlew distTar`). Docker image: `make docker`.
+- Build distribution: `make dist` (writes `build/distributions/eve-ref.tar`). Docker image: `make docker`.
 
 ### UI & docs
 
 The UI and docs run in Docker via the Makefile so a local Node install isn't required:
-`make init-ui`, `make dev-ui` (serves on :3000), `make build-ui`, `make dev-docs`.
+`make init-ui`, `make openapi-ui`, `make dev-ui` (serves on :3000), `make build-ui`, `make dev-docs`.
 `make specs` regenerates the OpenAPI/reference-data specs from Java and then the UI's API client.
 `spec/eve-ref-api.yaml` is generated but committed; CI (`specs.yml`) fails if it differs from `make specs` output.
 
