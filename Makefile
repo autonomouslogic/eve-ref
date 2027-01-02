@@ -2,6 +2,22 @@ EVE_REF_VERSION = $(shell cat $(VERSION_FILE))
 DOCKER_TAG_BASE = autonomouslogic/eve-ref
 DOCKER_TAG = $(DOCKER_TAG_BASE):$(EVE_REF_VERSION)
 DOCKER_TAG_LATEST = $(DOCKER_TAG_BASE):latest
+BASE_IMAGE = autonomouslogic/base-image:1.6.4
+
+# Runs a command directly in GitHub Actions, and in Docker everywhere else.
+ifeq ($(GITHUB_ACTIONS), true)
+RUN = bash -c
+else
+RUN = docker run --rm $(RUN_FLAGS) \
+	-u $(shell id -u):$(shell id -g) \
+	-e HOME=/tmp \
+	-e GRADLE_USER_HOME=/gradle-home \
+	-v $(HOME)/.gradle:/gradle-home \
+	-v ./:/usr/src/app \
+	-w /usr/src/app \
+	$(BASE_IMAGE) \
+	bash -c
+endif
 
 GIT_VERSION_FILE = build/git-version
 VERSION_FILE = build/version
@@ -32,110 +48,62 @@ init: init-ui ## Install all dependencies
 init-ui: $(NODE_MODULES) ## Install UI dependencies
 
 $(NODE_MODULES): ui/package.json ui/package-lock.json
-ifeq ($(GITHUB_ACTIONS), true)
-	cd ui ; npm install
-else
-	docker run -it --rm \
-		-u $(shell id -u):$(shell id -g) \
-		-v ./ui:/app \
-		-w /app \
-		node:24 \
-		bash -c "npm install"
-endif
+	$(RUN) "cd ui && npm install"
 	touch $@
 
 .PHONY: openapi-ui
 openapi-ui: $(UI_API_STAMP) ## Generate the UI API clients from the specs
 
 $(UI_API_STAMP): $(SPECS_STAMP) $(SPEC_FILES) ui/openapitools.json | $(NODE_MODULES)
-	cd ui ; npm run generate-api
+	$(RUN) "cd ui && npm run generate-api"
 	touch $@
 
 .PHONY: dev-ui
+dev-ui: private RUN_FLAGS = -it -p 3000:3000
 dev-ui: specs init-ui ## Run the UI dev server on port 3000
-	docker run -it --rm \
-		-u $(shell id -u):$(shell id -g) \
-		-v ./ui:/app \
-		-w /app \
-		-p 3000:3000 \
-		node:24 \
-		bash -c "npm run dev"
+	$(RUN) "cd ui && npm run dev"
 
 .PHONY: build-ui
 build-ui: $(UI_BUILD) ## Build the UI for production
 
 $(UI_BUILD): $(UI_SOURCES) $(NODE_MODULES)
-ifeq ($(GITHUB_ACTIONS), true)
-	cd ui ; npm run build
-else
-	docker run -it --rm \
-		-u $(shell id -u):$(shell id -g) \
-		-v ./ui:/app \
-		-w /app \
-		node:24 \
-		bash -c "npm run build"
-endif
+	$(RUN) "cd ui && npm run build"
 
 .PHONY: dist
 dist: $(DIST) ## Build the distribution tar
 
-$(DIST): $(JAVA_SOURCES) $(SPEC_FILES) $(GIT_VERSION_FILE)
-ifeq ($(GITHUB_ACTIONS), true)
-	$(MAKE) generate-database
-	./gradlew distTar --stacktrace
-else
-	docker run --rm \
-		-u $(shell id -u):$(shell id -g) \
-		-e GRADLE_USER_HOME=/gradle-home \
-		-v $(HOME)/.gradle:/gradle-home \
-		-v ./:/app \
-		-w /app \
-		eclipse-temurin:25.0.5.1_2-jdk \
-		bash -c "./gradlew database:compileJava && ./gradlew database:generateJooq distTar --stacktrace"
-endif
+$(DIST): $(JAVA_SOURCES) $(SPEC_FILES) $(GIT_VERSION_FILE) | $(JOOQ)
+	$(RUN) "./gradlew distTar --stacktrace"
 	touch $@
 
 .PHONY: test-java
 test-java: generate-database ## Run the Java tests
-	./gradlew test --stacktrace
+	$(RUN) "./gradlew test --stacktrace"
 
 .PHONY: test-ui
 test-ui: ## Run the UI tests
-	cd ui ; npm run test
+	$(RUN) "cd ui && npm run test"
 
 .PHONY: test-deep-archive
 test-deep-archive: ## Run the Deep Archive script tests
-ifeq ($(shell command -v python3),)
-	docker run --rm \
-		-u $(shell id -u):$(shell id -g) \
-		-e PYTHONDONTWRITEBYTECODE=1 \
-		-v ./scripts/deep-archive:/app \
-		-w /app \
-		python:3.12-slim \
-		python -m unittest discover -s tests -v
-else
-	cd scripts/deep-archive ; PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -v
-endif
+	$(RUN) "cd scripts/deep-archive && PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -v"
 
 .PHONY: test
 test: test-java test-ui ## Run the Java and UI tests
 
 .PHONY: lint
 lint: ## Check Java and UI code style
-	./gradlew spotlessCheck --stacktrace
-	cd ui ; npm run lint
+	$(RUN) "./gradlew spotlessCheck --stacktrace && cd ui && npm run lint"
 
 .PHONY: format
 format: ## Format Java and UI code
-	./gradlew spotlessApply --stacktrace
-	cd ui ; npm run format
+	$(RUN) "./gradlew spotlessApply --stacktrace && cd ui && npm run format"
 
 .PHONY: specs
 specs: $(SPECS_STAMP) $(UI_API_STAMP) ## Generate the OpenAPI specs and the UI API clients
 
 $(SPECS_STAMP): $(JAVA_SOURCES) | $(JOOQ)
-	./gradlew refDataSpec --stacktrace
-	./gradlew apiSpec --stacktrace
+	$(RUN) "./gradlew refDataSpec --stacktrace && ./gradlew apiSpec --stacktrace"
 	touch $@
 
 .PHONY: docker
@@ -166,7 +134,7 @@ docker-data-index: docker ## Build the Docker image and run data-index with loca
 
 .PHONY: clean
 clean: ## Delete Java and UI build output
-	./gradlew clean --stacktrace
+	$(RUN) "./gradlew clean --stacktrace"
 	rm -R ui/.nuxt || true
 	rm -R ui/.nitro || true
 	rm -R ui/.cache || true
@@ -180,7 +148,7 @@ version: $(VERSION_FILE) ## Print the project version
 	@cat $<
 
 $(VERSION_FILE): $(GIT_VERSION_FILE) $(GRADLE_FILES)
-	./gradlew properties | sed -n 's/^version: //p' | grep . > $@
+	$(RUN) "./gradlew properties" | sed -n 's/^version: //p' | grep . > $@
 
 # Always runs, but only changes the file when the commit or tag changes.
 $(GIT_VERSION_FILE): FORCE
@@ -192,23 +160,22 @@ FORCE:
 
 .PHONY: renovate-validate
 renovate-validate: ## Validate the Renovate config
-	npm install renovate
-	node node_modules/renovate/dist/config-validator.js
+	$(RUN) "npm install renovate && node node_modules/renovate/dist/config-validator.js"
 
 .PHONY: dev-docs
-dev-docs: ## Run the docs dev server
-	cd docs ; npm run dev
+dev-docs: private RUN_FLAGS = -it -p 8080:8080
+dev-docs: ## Run the docs dev server on port 8080
+	$(RUN) "cd docs && npm run dev"
 
 .PHONY: update-esi-swagger
 update-esi-swagger: ## Download the latest ESI swagger spec
-	curl -s https://esi.evetech.net/latest/swagger.json | jq . > spec/esi-swagger.json
+	$(RUN) "curl -s https://esi.evetech.net/latest/swagger.json | jq . > spec/esi-swagger.json"
 
 .PHONY: generate-database
 generate-database: $(JOOQ) ## Generate the jOOQ classes from the migrations
 
 $(JOOQ): $(shell find database/src) $(GRADLE_FILES)
-	./gradlew database:compileJava
-	./gradlew database:generateJooq
+	$(RUN) "./gradlew database:compileJava && ./gradlew database:generateJooq"
 	touch $@
 
 .PHONY: postgres-start
@@ -233,15 +200,15 @@ postgres-migrate-test: ## Run the migrations against a temporary local Postgres
 
 .PHONY: import-test-resources
 import-test-resources: generate-database ## Regenerate the reference data test resources
-	./gradlew importTestResources --stacktrace
+	$(RUN) "./gradlew importTestResources --stacktrace"
 
 .PHONY: import-industry-resources
 import-industry-resources: generate-database ## Regenerate the industry constant CSV files
-	./gradlew importIndustryResources --stacktrace
+	$(RUN) "./gradlew importIndustryResources --stacktrace"
 
 .PHONY: verify-ref-data-models
 verify-ref-data-models: generate-database ## Check that the models can parse the published reference data
-	./gradlew verifyRefDataModels --stacktrace
+	$(RUN) "./gradlew verifyRefDataModels --stacktrace"
 
 .PHONY: help
 help: ## List all targets with a short description
