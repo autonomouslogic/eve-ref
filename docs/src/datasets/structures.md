@@ -71,6 +71,31 @@ curl -s https://data.everef.net/structures/structures-latest.v2.json | jq '.[] |
 
 The version 1 files are simply a lists of public structure IDs from the `/universe/structures/` ESI endpoint.
 
+### 2026 resets
+
+Seven scrape runs started without the previous file and replaced the latest file with a much smaller one.
+These runs were at:
+* 2026-05-20 18:41 UTC
+* 2026-09-06 18:41 UTC
+* 2026-09-10 12:41 UTC
+* 2026-10-18 06:41 UTC
+* 2026-10-24 00:41 UTC
+* 2026-12-10 12:41 UTC
+* 2026-12-10 18:41 UTC
+
+Archived files from 2026-05-20 18:41 UTC until the structures are restored have missing structures.
+Their `first_seen` values can also be too late.
+These archived files are not corrected.
+
+Runs now restore `first_seen` from the files before each reset.
+The earliest value is used for each structure, so the latest file shows the original value for 1,568 structures.
+For 371 structures, none of those files has a `first_seen` value, so their current value is kept.
+For 543 of the restored structures, the only known timestamp is more than 30 days old.
+The scrape removes these structures at the start of the next run, so they stay only if they are seen again.
+
+A run fails when it can't download the previous file.
+The latest file is not changed in this case.
+
 ### Other sources
 
 * Adam4Eve maintains a list of structures accessible at [adam4eve.eu/structures.php](https://www.adam4eve.eu/structures.php) with exports at [static.adam4eve.eu/IDs/](https://static.adam4eve.eu/IDs/).

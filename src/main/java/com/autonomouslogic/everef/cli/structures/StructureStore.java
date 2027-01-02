@@ -90,14 +90,34 @@ public class StructureStore {
 
 	public void updateTimestamp(long structureId, @NonNull String prop, @NonNull Instant time) {
 		var json = getOrInitStructure(structureId);
-		var current = Optional.ofNullable(json.get(prop))
-				.filter(JsonNode::isTextual)
-				.map(JsonNode::asText)
-				.map(Instant::parse);
+		var current = currentTimestamp(json, prop);
 		if (current.isEmpty() || current.get().isBefore(time)) {
 			json.put(prop, time.toString());
 			store.put(structureId, json);
 		}
+	}
+
+	/**
+	 * Replaces first_seen with an earlier archived value. Structures not in the store are left out.
+	 */
+	public void restoreFirstSeen(long structureId, @NonNull Instant archivedFirstSeen) {
+		var node = store.get(structureId);
+		if (node == null) {
+			return;
+		}
+		var json = (ObjectNode) node;
+		var current = currentTimestamp(json, FIRST_SEEN);
+		if (current.isEmpty() || archivedFirstSeen.isBefore(current.get())) {
+			json.put(FIRST_SEEN, archivedFirstSeen.toString());
+			store.put(structureId, json);
+		}
+	}
+
+	private Optional<Instant> currentTimestamp(JsonNode json, String prop) {
+		return Optional.ofNullable(json.get(prop))
+				.filter(JsonNode::isTextual)
+				.map(JsonNode::asText)
+				.map(Instant::parse);
 	}
 
 	public int removeAllIf(@NonNull Predicate<ObjectNode> predicate) {

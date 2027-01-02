@@ -1,7 +1,9 @@
 package com.autonomouslogic.everef.cli.structures;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.autonomouslogic.commons.concurrent.VirtualThreads;
 import com.autonomouslogic.everef.cli.publiccontracts.ContractsFileBuilder;
@@ -39,6 +41,7 @@ import okhttp3.mockwebserver.Dispatcher;
 import okhttp3.mockwebserver.MockResponse;
 import okhttp3.mockwebserver.MockWebServer;
 import okhttp3.mockwebserver.RecordedRequest;
+import okhttp3.mockwebserver.SocketPolicy;
 import okio.Buffer;
 import org.apache.commons.io.IOUtils;
 import org.jetbrains.annotations.NotNull;
@@ -100,6 +103,7 @@ public class ScrapeStructuresTest {
 	MockWebServer server;
 
 	JsonNode previousScrape;
+	MockResponse previousScrapeOverride;
 	Map<Long, Map<String, Object>> publicStructures;
 	Map<Long, Map<String, Object>> nonPublicStructures;
 	Map<Long, Map<String, Object>> sovereigntyStructures;
@@ -119,6 +123,7 @@ public class ScrapeStructuresTest {
 		time = ZonedDateTime.parse("2021-01-01T00:00:00.123Z");
 		scrapeStructures.setScrapeTime(time);
 		previousScrape = null;
+		previousScrapeOverride = null;
 		publicStructures = new HashMap<>();
 		nonPublicStructures = new HashMap<>();
 		sovereigntyStructures = new HashMap<>();
@@ -142,6 +147,34 @@ public class ScrapeStructuresTest {
 		publicStructures.put(1000000000001L, Map.of("name", "Test Structure 1"));
 		VirtualThreads.onVirtualThread(scrapeStructures::run);
 		verifyScrape(container(publicStructure()));
+	}
+
+	@Test
+	void shouldFailWhenPreviousScrapeReturnsServerError() {
+		previousScrapeOverride = new MockResponse().setResponseCode(500);
+		assertFailedWithoutUpload();
+	}
+
+	@Test
+	void shouldFailWhenPreviousScrapeCannotBeDownloaded() {
+		previousScrapeOverride = new MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START);
+		assertFailedWithoutUpload();
+	}
+
+	@Test
+	void shouldFailWhenPreviousScrapeIsNotJson() {
+		previousScrapeOverride = new MockResponse().setBody("not json");
+		assertFailedWithoutUpload();
+	}
+
+	@Test
+	void shouldRestoreArchivedFirstSeen() throws InterruptedException {
+		var id = 1021681819954L;
+		loadPreviousScrape(
+				container(publicStructure().put("structure_id", id).put("first_seen", "2026-12-10T18:41:07Z")));
+		publicStructures.put(id, Map.of("name", "Test Structure 1"));
+		VirtualThreads.onVirtualThread(scrapeStructures::run);
+		verifyScrape(container(publicStructure().put("structure_id", id).put("first_seen", "2016-11-17T00:00:00Z")));
 	}
 
 	@Test
@@ -379,6 +412,13 @@ public class ScrapeStructuresTest {
 								.build());
 	}
 
+	private void assertFailedWithoutUpload() {
+		assertThrows(Exception.class, () -> VirtualThreads.onVirtualThread(scrapeStructures::run));
+		assertFalse(mockS3Adapter
+				.getTestObject(BUCKET_NAME, "base/structures/structures-latest.v2.json", dataClient)
+				.isPresent());
+	}
+
 	@SneakyThrows
 	private void loadPreviousScrape(@NonNull ObjectNode node) {
 		previousScrape = node;
@@ -411,6 +451,9 @@ public class ScrapeStructuresTest {
 				var lastModified = DateTimeFormatter.RFC_1123_DATE_TIME.format(time);
 
 				if (path.equals("/structures/structures-latest.v2.json")) {
+					if (previousScrapeOverride != null) {
+						return previousScrapeOverride;
+					}
 					if (previousScrape == null) {
 						return new MockResponse().setResponseCode(404);
 					} else {
