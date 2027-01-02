@@ -6,6 +6,7 @@ import com.autonomouslogic.everef.esi.EsiUrl;
 import com.autonomouslogic.everef.model.RegionTypePair;
 import io.reactivex.rxjava3.core.Flowable;
 import java.time.Duration;
+import java.util.List;
 import javax.inject.Inject;
 import lombok.NonNull;
 import lombok.Setter;
@@ -37,7 +38,7 @@ class MarketHistoryFetcher {
 					.build();
 			var r = esiHelper.fetch(esiUrl);
 			return Flowable.just(r)
-					.compose(esiHelper.standardErrorHandling(esiUrl))
+					.flatMapIterable(response -> esiHelper.filterResponsesByErrorStatus(List.of(response), esiUrl))
 					.flatMap(response -> {
 						int statusCode = response.code();
 						if (statusCode == 200) {
