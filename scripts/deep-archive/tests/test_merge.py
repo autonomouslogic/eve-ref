@@ -119,11 +119,23 @@ class LinkAllTest(MergeTestCase):
 
 class VerifyAllTest(MergeTestCase):
     def test_clean_plan_has_no_problems(self):
-        full = self.write_staging("a/b.csv")
+        self.write_staging("a/b.csv")
         plan = merge.build_plan(self.staging_dir, self.seed_dir, [("a/b.csv", 1, MTIME)])
         merge.link_all(plan)
         self.assertEqual(merge.verify_all(plan), [])
-        del full
+
+    def test_a_file_that_changed_after_the_plan_is_a_problem(self):
+        for name, content, mtime, problem in (("size", b"xx", MTIME, "2 bytes"), ("time", b"x", MTIME + 1, "modified")):
+            with self.subTest(name):
+                staged = self.write_staging(f"{name}/b.csv")
+                plan = merge.build_plan(self.staging_dir, self.seed_dir, [(f"{name}/b.csv", 1, MTIME)])
+                merge.link_all(plan)
+                with open(staged, "r+b") as f:
+                    f.write(content)
+                os.utime(staged, (mtime, mtime))
+                problems = merge.verify_all(plan)
+                self.assertEqual(len(problems), 1)
+                self.assertIn(problem, problems[0])
 
     def test_missing_target_is_a_problem(self):
         self.write_staging("a/b.csv")
@@ -179,6 +191,24 @@ class UnlinkStagingTest(MergeTestCase):
         with self.assertRaises(merge.MergeError):
             merge.unlink_staging(plan)
         self.assertTrue(os.path.exists(plan[0]["staging"]))  # left alone
+
+    def test_another_link_elsewhere_doesnt_make_up_for_a_wrong_target(self):
+        plan = self.linked_plan()
+        os.link(plan[0]["staging"], os.path.join(self.tmp.name, "elsewhere.csv"))
+        os.unlink(plan[0]["target"])
+        with open(plan[0]["target"], "wb") as f:
+            f.write(b"y")
+        with self.assertRaisesRegex(merge.MergeError, "not the same file"):
+            merge.unlink_staging(plan)
+        self.assertTrue(os.path.exists(plan[0]["staging"]))
+
+    def test_a_target_that_is_a_symlink_to_the_staged_file_isnt_a_copy(self):
+        plan = self.linked_plan()
+        os.unlink(plan[0]["target"])
+        os.symlink(plan[0]["staging"], plan[0]["target"])
+        with self.assertRaisesRegex(merge.MergeError, "only copy"):
+            merge.unlink_staging(plan)
+        self.assertTrue(os.path.exists(plan[0]["staging"]))
 
 
 class RemoveEmptyStagingDirsTest(MergeTestCase):
