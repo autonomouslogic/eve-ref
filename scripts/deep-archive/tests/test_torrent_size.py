@@ -1,21 +1,6 @@
 """
-Tests for lib/torrent_size.py: TorrentSize, the .torrent size estimate 01-find uses to pick its cutoff without
-reading any data (NOTES.md "Torrent size").
-
-TorrentSizeTest covers the class on its own: it never shrinks as files are added, and an empty torrent is just the
-fixed allowance.
-
-RealTorrentTest is the real check: it builds an actual v1 .torrent with libtorrent, with the same flags
-05-make-torrent.py uses (v1_only, modification_time), and compares its real bencoded size against TorrentSize's
-estimate for the same files. The estimate only has to be in the right ballpark (it's a limit check, not an exact
-prediction), so the tolerance here is generous -- but it must never undershoot the real size, since 01-find relies on
-it to stay under MAX_TORRENT_BYTES.
-
-Run from scripts/deep-archive/: python3 -m unittest discover -s tests (or make test-deep-archive). The real-torrent
-test is skipped if the libtorrent Python bindings aren't installed (they aren't required for the other tests, or for
-most of the suite; see README's Requirements).
-
-Needs libtorrent 2.x for RealTorrentTest; skipped otherwise.
+Tests for lib/torrent_size.py. RealTorrentTest compares the estimate with the size of a real torrent, and needs
+libtorrent. The estimate may be too high, but never too low.
 """
 
 import os
@@ -67,7 +52,7 @@ class TorrentSizeTest(unittest.TestCase):
         self.assertGreater(long_path.bytes, short.bytes)
 
     def test_pieces_come_from_the_running_total_not_per_file(self):
-        # v1 has no per-file piece alignment (NOTES.md "Piece alignment"): several small files can share one piece.
+        # Small files can share one piece in v1.
         shared = TorrentSize(PIECE_SIZE)
         shared.add("a.bin", PIECE_SIZE // 4)
         shared.add("b.bin", PIECE_SIZE // 4)
@@ -87,13 +72,8 @@ class TorrentSizeTest(unittest.TestCase):
 
 @unittest.skipUnless(LIBTORRENT, "libtorrent Python bindings aren't installed")
 class RealTorrentTest(unittest.TestCase):
-    """Builds a real v1 torrent (05-make-torrent.py's flags) and compares its actual size against the estimate."""
-
     def _build(self, files, readme_bytes=b"EVE Ref Deep Archive test README\n"):
-        """
-        files: {relative path: size in bytes}. Returns (actual .torrent bytes, TorrentSize estimate for just the
-        data files -- the same split 01-find/05-make-torrent use, where the README only counts via FIXED_BYTES).
-        """
+        """Returns (actual .torrent size, TorrentSize estimate of the data files). files is {path: size}."""
         name = "everef-eve-online-deep-archive-2024-01-01"
         with tempfile.TemporaryDirectory() as parent:
             content_dir = os.path.join(parent, name)
@@ -102,8 +82,6 @@ class RealTorrentTest(unittest.TestCase):
                 full = os.path.join(content_dir, path)
                 os.makedirs(os.path.dirname(full), exist_ok=True)
                 with open(full, "wb") as f:
-                    # Repeating, not random, content: piece hashing doesn't care, and it keeps the test fast and
-                    # deterministic.
                     f.write((b"EVE Ref deep archive test data. " * (size // 32 + 1))[:size])
                 os.utime(full, (MTIME, MTIME))
             readme_path = os.path.join(content_dir, f"{name}-README.md")
@@ -147,16 +125,12 @@ class RealTorrentTest(unittest.TestCase):
         }
         actual_bytes, estimate = self._build(files)
 
-        # The whole point of the estimate: it must never undershoot the real .torrent, or 01-find could pick a
-        # cutoff that goes over MAX_TORRENT_BYTES without noticing.
         self.assertGreaterEqual(
             estimate.bytes,
             actual_bytes,
             f"estimate {estimate.bytes} undershoots the real .torrent ({actual_bytes} bytes)",
         )
-        # It's a limit check, not an exact prediction (module docstring): roughly in the right ballpark is enough.
-        # FIXED_BYTES (the allowance for trackers/comment/creator/name/README) is the whole margin budget; this
-        # torrent's actual trackers+comment+README are well under it, so the overshoot should be too.
+        # The fixed parts of this torrent are smaller than FIXED_BYTES, so the difference must be too.
         self.assertLess(
             estimate.bytes - actual_bytes,
             FIXED_BYTES,
@@ -164,20 +138,18 @@ class RealTorrentTest(unittest.TestCase):
         )
 
     def test_estimate_scales_with_many_small_files(self):
-        # A more realistic shape: lots of small dated files, as a real selection mostly is (README, "Datasets").
+        # Many small dated files, like a real selection.
         files = {f"market-orders/history/2022/{month:02d}/{day:02d}/orders.csv.bz2": 5000 for month in range(1, 4) for day in range(1, 29)}
         actual_bytes, estimate = self._build(files)
         self.assertGreaterEqual(estimate.bytes, actual_bytes)
         self.assertLess(estimate.bytes - actual_bytes, FIXED_BYTES)
 
     def test_estimate_scales_with_many_tiny_files(self):
-        # Many tiny files sharing pieces (no padding, unlike a hybrid torrent): checks the estimate's running-total
-        # piece count, not a per-file one, still never undershoots.
         files = {f"incursions/history/2022/{day:03d}/incursions.json": 200 for day in range(1, 201)}
         actual_bytes, estimate = self._build(files)
         self.assertGreaterEqual(estimate.bytes, actual_bytes)
         self.assertLess(estimate.bytes - actual_bytes, FIXED_BYTES)
-        # No padding: the pieces are shared, nowhere near one per file.
+        # Files share pieces.
         self.assertLess(estimate.pieces, len(files))
 
 

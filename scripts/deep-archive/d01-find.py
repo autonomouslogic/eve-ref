@@ -1,34 +1,15 @@
 #!/usr/bin/env python3
 """
-d01-find: a step of the EVE Ref Deep Archive purge (README "Purge"). Lists the whole data site and everything in the
-signed torrents, and works out which files on the site may be deleted. Read-only on the bucket; deletes nothing.
+Step d01 of the purge: lists the files to delete from the site. It deletes nothing.
 
-    d01-find.py
+The rules are in lib/purge.py. It aborts without writing if the torrents, SEED_DIR and the site don't agree.
 
-Needs d00-preflight's completion file, and refuses to run twice (lib/purge.py).
-
-A file is on the list only if it passes every rule in lib/purge.py's docstring: a data file of a signed torrent, still
-on the site as archived (size and modification time as the torrent records them), not under NEVER_PURGE, dated before
-the start of the previous year by 01-find's own dating (lib/dating.py: modification time, dates and years in the
-file name), and present in SEED_DIR. So when this runs in 2026, every file dated 2026 or 2025 stays.
-
-Fails, writing nothing, if SEED_DIR doesn't match its torrents, a published torrent isn't the signed one, a torrent
-holds an odd path, or a file that would otherwise go has no matching copy in SEED_DIR.
-
-Writes, in PURGE_DIR:
-
-    find/
-      delete.txt         the paths to delete, sorted, one per line: review it (d02), and remove lines to keep files
-      delete.jsonl       the same, with size, last_modified, date, dated_by and torrent_id
-      report.txt         the printed report
-      summary.json       the report, machine-readable
-      listing.jsonl.gz   the whole site listing this was made from
-    d01-find.done        completion file
-
-Environment (or torrents.env, see lib/workflow.py):
-    PURGE_DIR, SEED_DIR, DATA_BUCKET, RCLONE_CONFIG_EVEREF_ACCOUNT, RCLONE_CONFIG_EVEREF_KEY
-
-Needs rclone and libtorrent 2.x.
+Writes to PURGE_DIR/find/:
+    delete.txt         the paths to delete, for the review
+    delete.jsonl       the same, with size, dates and torrent
+    report.txt         the report to review
+    summary.json       the same as JSON
+    listing.jsonl.gz   the full site listing
 """
 
 import datetime

@@ -1,334 +1,206 @@
 # EVE Ref Deep Archive for EVE Online
 
-Archives data.everef.net data into torrents. One workflow makes one torrent, `everef-eve-online-deep-archive-NN`
-(sequential, from `00`): the oldest data not archived yet, as much as the size limits allow. It's signed, seeded,
-published and listed on the docs site. Archiving doesn't remove anything from the site: removing old, archived data is a
-separate process, the purge ([Purge](#purge)).
+These scripts archive data.everef.net in torrents and, as a separate process, delete old archived data from the site.
 
-What each script does in detail: its own docstring. Design constraints and reference material for working on the
-scripts: [`NOTES.md`](NOTES.md).
+- [Make a torrent](#make-a-torrent) takes the oldest data that isn't archived yet and publishes it as
+  `everef-eve-online-deep-archive-NN`. It deletes nothing from the site.
+- [Purge](#purge) deletes archived data from the site. It keeps the current and the previous year.
 
-A GitHub Actions workflow (`.github/workflows/deep-archive-reminder.yml`) pings the dev notices Discord on 15 February
-and 15 August, the day after that month's rollup check, as a reminder to run a workflow.
+[`NOTES.md`](NOTES.md) explains the design. Read it before you change the scripts.
 
-## Requirements
-
-- Python 3, rclone, the libtorrent Python bindings **2.x**, sha256sum, and Docker (minisign runs through it):
-  ```
-  sudo apt-get install python3 rclone python3-libtorrent coreutils docker.io
-  ```
-- A B2 key for the data bucket.
-- `SEED_DIR` on redundant storage (ZFS mirror, RAID), with room for one more torrent (`MAX_BYTES`). Once data is
-  deleted from the site, it's EVE Ref's only copy of it (Appendix C).
-- qBittorrent-nox 5.2 or later, with its Web API reachable and an API key from its Web UI settings.
-- The minisign private key, kept outside this repo.
+A GitHub Actions workflow (`.github/workflows/deep-archive-reminder.yml`) posts a reminder on Discord on 15 February and
+15 August.
 
 ## Setup
 
-Copy `torrents.env.example` to `torrents.env` and fill it in (Appendix B).
+1. Install the tools. Docker runs minisign. libtorrent must be 2.x.
+   ```
+   sudo apt-get install python3 rclone python3-libtorrent coreutils docker.io
+   ```
+2. Run qBittorrent-nox 5.2 or later, with its Web API on. Create an API key in its Web UI settings.
+3. Copy `torrents.env.example` to `torrents.env` and fill it in.
 
-## Tests
+| Setting | What it is |
+|---|---|
+| `SCRATCH_DIR` | Work files for one torrent. Must be empty when you start. |
+| `PURGE_DIR` | Work files for one purge. Must be empty when you start. |
+| `SEED_DIR` | All archived files in one tree, laid out like the site. qBittorrent seeds from it. Use redundant storage (ZFS mirror, RAID) with 300 GiB free for the next torrent. |
+| `DATA_BUCKET` | The B2 bucket of the data site. |
+| `RCLONE_CONFIG_EVEREF_ACCOUNT`, `RCLONE_CONFIG_EVEREF_KEY` | The B2 key. |
+| `QBITTORRENT_URL`, `QBITTORRENT_API_KEY` | The qBittorrent Web API and its key. |
+| `QBITTORRENT_SAVE_PATH` | Optional. The path of `SEED_DIR` as qBittorrent sees it, if that is different (Docker). |
+| `LOCAL_COPY_DIR` | Optional. A local copy of the data site. It makes the load step faster. |
+| `MINISIGN_KEY_PATH` | The minisign private key. Keep it outside this repo. |
 
-`make test-deep-archive` (from the repo root) runs `tests/`, standard library only. The tests that need libtorrent are
-skipped without it, as they are in the Docker fallback used when there's no `python3`. CI installs it, so they all
-run there.
+Settings in the environment override `torrents.env`. Each step tells you which ones do.
 
-## Procedure
+## How to run the steps
 
-Run each step in order, from `scripts/deep-archive/`. The checks are what must hold before moving on; if one doesn't,
-or anything else looks wrong, stop.
+- Run the steps in order from `scripts/deep-archive/`. Each one checks that the step before it completed.
+- `✅` at the end means success. `🔴` means the step stopped. `🟡` is a warning, and the step continued.
+- If a step fails, fix the cause and run it again. It continues from where it stopped.
+- A completed step doesn't run twice. To redo one, delete its `.done` file and the `.done` files of all later steps.
+- Steps don't ask before they write or delete. They show what they do.
+- Logs are in `log/` in the work directory.
 
-| Step                                                  | Run                                | Writes                                                                        | Bucket |
-|-------------------------------------------------------|------------------------------------|-------------------------------------------------------------------------------|--------|
-| 00 Preflight                                          | `./00-preflight.py`                |                                                                               | read   |
-| 01 Find                                               | `./01-find.py`                     | `find/`                                                                       | read   |
-| 02 Review the selection                               | manual                             |                                                                               |        |
-| 03 Load                                               | `./03-load.py`                     | `$SEED_DIR/.staging/<ID>/`, `manifest.json`, `<ID>.sha256`                    | read   |
-| 04 Sign the checksum file                             | `./04-sign-sha256.sh`              | `<ID>.sha256.minisig`                                                         |        |
-| 05 Make torrent                                       | `./05-make-torrent.py`             | root files in `$SEED_DIR/.staging/<ID>/`, `<ID>.torrent`, `<ID>.txt`          |        |
-| 06 Sign the torrent file                              | `./06-sign-torrent.sh`             | `<ID>.torrent.minisig`                                                        |        |
-| 07 Seed                                               | `./07-seed.py`                     | `$SEED_DIR/.torrents/`, merges `.staging/<ID>/` into `$SEED_DIR`, qBittorrent |        |
-| 08 Check seed                                         | `./08-check-seed.py`               |                                                                               |        |
-| 09 Publish                                            | `./09-publish.py`                  | **`deep-archive/`**, `feed-backup/`                                           | write  |
-| 10 Update docs                                        | manual                             |                                                                               |        |
-| 11 Index deep-archive/                                | manual                             | `deep-archive/` index files                                                   | write  |
-| 12 Delete the scratch directory                       | manual                             |                                                                               |        |
+## Make a torrent
 
-`check-seed-dir.py` isn't a numbered step: it's a standalone, read-only check of the whole `$SEED_DIR` tree against
-every signed torrent (00 and 08 both run its quick checks inline; Appendix C's monthly maintenance runs it with
-`--full`).
-
-Paths without a folder are in `$SCRATCH_DIR`.
+| Step                     | Run                    | What happens                                                |
+|--------------------------|------------------------|-------------------------------------------------------------|
+| 00 Preflight             | `./00-preflight.py`    | Checks the setup.                                           |
+| 01 Find                  | `./01-find.py`         | Selects the files.                                          |
+| 02 Review the selection  | manual                 |                                                             |
+| 03 Load                  | `./03-load.py`         | Copies the files to `SEED_DIR/.staging/` and hashes them.   |
+| 04 Sign the checksums    | `./04-sign-sha256.sh`  | Signs the checksum file.                                    |
+| 05 Make the torrent      | `./05-make-torrent.py` | Makes the `.torrent` and its file list.                     |
+| 06 Sign the torrent      | `./06-sign-torrent.sh` | Signs the `.torrent`.                                       |
+| 07 Seed                  | `./07-seed.py`         | Moves the files into `SEED_DIR` and adds them to qBittorrent. |
+| 08 Check seed            | `./08-check-seed.py`   | Checks that qBittorrent seeds the torrent.                  |
+| 09 Publish               | `./09-publish.py`      | **Uploads to `deep-archive/`** and updates the RSS feed.    |
+| 10 Update the docs       | manual                 |                                                             |
+| 11 Index `deep-archive/` | manual                 |                                                             |
+| 12 Clean up              | manual                 |                                                             |
 
 ### 00: Preflight
-Checks the settings, directories (creating `$SCRATCH_DIR` if missing, which is all it writes to; `$SEED_DIR` must
-exist, warning if it has no `.torrents/`, and failing if `.staging/` exists and isn't empty), tools, bucket, the
-fixed trackers' reachability, `LOCAL_COPY_DIR`, qBittorrent, and the merged `$SEED_DIR` tree against its signed
-torrents (`check-seed-dir.py`'s quick checks), and picks the next torrent ID. Reports every problem before aborting.
+Reports every problem it finds. Fix them all before you continue.
 
 ### 01: Find
-Selects the oldest files not archived yet (files an earlier torrent holds, published or only in `$SEED_DIR/.torrents/`, are
-skipped even though they're still on the site: archiving doesn't delete), by date, up to the size limits (`01-find.py`'s docstring); `index.json`
-files are never selected, only noted for 03-load to snapshot. Aborts if the oldest date alone is too big for one
-`.torrent`, if the selection is under `MIN_BYTES` (not enough data yet) -- unless the `.torrent` size limit stopped
-the selection early, which can happen well under `MIN_BYTES` with a lot of small files and isn't treated as a
-problem -- or if a selected path would collide with one already archived or already on `$SEED_DIR` once merged into one folder tree (NOTES.md "No path in
-two torrents"). In each case nothing is written.
+Lists the whole site, which takes some minutes. Then it selects the oldest files up to the size limit, about 300 GiB. It
+stops if there isn't enough new data for a torrent yet.
 
-### 02: Review the selection (manual)
+### 02: Review the selection
 Read `$SCRATCH_DIR/find/report.txt`:
-- No `market-history/`, `killmails/` or `wars/history/` files.
-- No daily files under `<dataset>/history/<year>/`, except for the datasets in `TORRENT_INCLUDE`.
-- Every flag looked at, the history folders one especially. The "no rollups yet" list is expected for datasets too
-  new to be rolled up: nothing of theirs is archived until they are.
-- Every "(no year folder)" dataset is archive data, not a current file that just hasn't changed (a reference file
-  tools fetch by URL must stay: add it to `TORRENT_EXCLUDE`). Yearly rollups (`<dataset>/history/<dataset>-<year>.*`)
-  show up here; that's expected.
-- Files dated by a year in the name (`find.log`): the number is a year, not an ID.
-- If the limits weren't reached, a smaller torrent is worth making now.
+- Look at every `FLAG`.
+- There are no `market-history/`, `killmails/` or `wars/history/` files.
+- Datasets marked "(no year folder)" are archive data, such as yearly rollups. They aren't current files that tools
+  fetch by URL.
+- "No rollups yet" is normal for new datasets. They're archived after their first rollup.
 
-To change the selection: fix `TORRENT_EXCLUDE` or `TORRENT_INCLUDE` in `lib/workflow.py`, delete
-`$SCRATCH_DIR/01-find.done`, and run `01-find` again.
+Read `$SCRATCH_DIR/find/find.log`:
+- For files dated by a year in the name, the number is a year and not an ID.
 
-Both are lists of glob patterns from the site root. A file is excluded if a `TORRENT_EXCLUDE` pattern matches it and
-no `TORRENT_INCLUDE` pattern does: `TORRENT_INCLUDE` only holds exceptions to `TORRENT_EXCLUDE`, it never limits the
-selection. A pattern matches a path or any of its parent folders, segment by segment: `*`, `?` and `[...]` stay
-within one folder name, `**` matches any number of folders. So `killmails` covers everything under `killmails/`,
-and `*/history/[0-9][0-9][0-9][0-9]` every dataset's year folders under `history/`.
+To change the selection, edit `TORRENT_EXCLUDE` or `TORRENT_INCLUDE` in `lib/workflow.py`. Then delete
+`$SCRATCH_DIR/01-find.done` and run `01-find` again.
 
 ### 03: Load
-Copies the selection into `$SEED_DIR/.staging/<ID>/`: what `LOCAL_COPY_DIR` has first, unchecked (a `cp --reflink=always` pass for the files not yet there, which on
-BtrFS on the same filesystem costs almost no space or time, then rclone for the rest), then from the
-bucket, which replaces any file that doesn't match the bucket's size and modification time. Then hashes it,
-downloads a fresh snapshot of the selected folders' `index.json` and tars it into `<ID>-index.tar.xz`, and writes
-`manifest.json` and `<ID>.sha256`. Resumable.
-- File count and bytes equal the selection; nothing missing, different or extra.
-- Every selected file is covered by its folder's downloaded `index.json` (size and modification time match); if not,
-  run `DataIndex` for that prefix and load again.
-- No archive test failures, or each one accepted (corrupt files are archived as they are).
-- `sha256sum -c` passed, index tarball included.
+Downloads up to 300 GiB, less what `LOCAL_COPY_DIR` already has.
+- If it lists files that their `index.json` doesn't cover, run `DataIndex` for those folders. Then run the step again.
+- If it warns about damaged archives, look at each one. They go into the torrent as they are.
 
-### 04: Sign the checksum file
-Signs `<ID>.sha256` with minisign (asks for the key's passphrase) and verifies the signature.
+### 04: Sign the checksums
+Asks for the passphrase of the minisign key.
 
-### 05: Make torrent
-Checks the staging folder still matches the manifest's size and modification time (cheap; 03-load's own
-`sha256sum -c` already checked every byte), then `sha256sum -c`s a random sample of the checksum file as a smoke
-test, writes the README into the staging folder, copies in `<ID>.sha256` and its signature (verified first), and
-makes `<ID>.torrent` (v1 only, NOTES.md "Open issues"; root files include `<ID>-index.tar.xz`) and `<ID>.txt`.
-Trackers are the fixed list in `lib/trackers.txt`; no fetch. Slow: hours for a full torrent, with a progress line
-every 30 seconds. Then checks both.
-- Read the `.txt` and the README yourself.
+### 05: Make the torrent
+Slow, because it reads every file. It shows its progress.
+- Read `$SCRATCH_DIR/<ID>.txt` and the README in `$SEED_DIR/.staging/<ID>/` when it completes.
 
-### 06: Sign the torrent file
-Signs `<ID>.torrent` with minisign and verifies the signature. This one is published.
+### 06: Sign the torrent
+Asks for the passphrase again.
 
 ### 07: Seed
-Copies the signed `.torrent` and its signature into `$SEED_DIR/.torrents/`, merges the staging folder into
-`$SEED_DIR` itself -- every file hard-linked to its site path directly under `$SEED_DIR`, verified, then the staging
-copy removed (NOTES.md "Merged seed directory"; resumable at any point) -- and only then adds the torrent to
-qBittorrent, with content layout **NoSubfolder** (not qBittorrent's Original default: the files are already at their
-final paths), so it checks them where they now are. Does not turn on super seeding (NOTES.md "Super seeding").
+qBittorrent starts to check the files when the step completes.
 
 ### 08: Check seed
-Give the trackers a few minutes after seed first. It fails until a tracker reports working; running it again is fine.
-While qBittorrent is still checking the torrent (hundreds of GiB), it waits, printing the state and progress
-qBittorrent reports once a minute.
-- 100% with **0 bytes downloaded** (any download means the files don't match: stop), seeding, a tracker working.
-- No file still sits under a `<ID>/` root folder in qBittorrent: confirms the merge and NoSubfolder actually took.
-- The whole `$SEED_DIR` tree still matches every signed torrent (`check-seed-dir.py`'s quick checks), not just this
-  one.
+Waits until qBittorrent has checked all files. This can take a long time.
+- If no tracker works yet, wait some minutes and run it again.
+- If qBittorrent downloaded data, **stop**. The files on disk don't match the torrent.
 
 ### 09: Publish
-Verifies the torrent's signature, uploads `<ID>.torrent`, `<ID>.txt` and `<ID>.torrent.minisig` to `deep-archive/`,
-rebuilds `everef-eve-online-deep-archive.xml`, and checks what the site serves. Uploads without asking, and never
-overwrites: if it fails part way, running it again skips files already published identically. The HTTPS checks retry
-for a few minutes while Cloudflare serves the old feed, so a real problem takes that long to report. The old feed is
-saved in `feed-backup/`.
-- The only difference in the feed is the new `<ID>`.
-- On the first workflow only: add the feed to a qBittorrent RSS reader and check the item shows up.
+Shows the change to the feed. The only difference must be the new torrent. The final check can take a few minutes while
+Cloudflare still serves the old feed.
 
-### 10: Update docs (manual)
-Add the torrent to the "Published Torrents" table on `docs/src/datasets/deep-archive.md`, newest last: the `.torrent`
-and `.txt` links, the size and the magnet link, as publish prints them, and a Seeders cell of
-`<TorrentSeeders hash="<v1 info-hash>"></TorrentSeeders>`. Live counts come from the API's
-`/v1/deep-archive/seeders`, which reads the feed, so the new torrent shows up there within its 4-hour cache. If the rules in `lib/workflow.py` changed
-(`TORRENT_EXCLUDE`, `TORRENT_INCLUDE`, `MIN_AGE_DAYS`, size limits), update the page's rule text too: nothing checks it. Commit it and
-deploy the docs site.
+### 10: Update the docs
+Add a row to the end of the "Published Torrents" table in `docs/src/datasets/deep-archive.md`. The publish step prints
+the values. The Seeds cell is `<TorrentSeeders hash="<v1 info-hash>"></TorrentSeeders>`.
 
-Include the torrage.info link as a backup.
+If you changed the selection rules or the size limits, update the text on that page too. Then commit and deploy the
+docs.
 
-### 11: Index deep-archive/ (manual)
-From a checkout with production settings in the environment:
+### 11: Index `deep-archive/`
+Run this from a checkout with the production settings in the environment:
 ```
 DATA_INDEX_PREFIX=/deep-archive/ DATA_INDEX_RECURSIVE=false ./gradlew dataIndex
 ```
-- https://data.everef.net/deep-archive/ lists the new torrent, its `.txt` and signature, and the feed.
+Then check that https://data.everef.net/deep-archive/ lists the new files.
 
-### 12: Delete the scratch directory (manual)
-Delete `$SCRATCH_DIR`. The merged `$SEED_DIR` tree stays and keeps seeding.
+### 12: Clean up
+Delete `$SCRATCH_DIR`. Keep `$SEED_DIR`.
 
 ## Purge
 
-Deletes archived data from data.everef.net, keeping this year's and the previous year's: run in 2026, everything
-dated 2026 or 2025 stays. A separate process from making torrents, run whenever, from `scripts/deep-archive/`, with its
-own steps, numbered with a `d`, and its own work folder, `$PURGE_DIR`. The same rules as the torrent steps apply
-(Appendix A). **Once a file is deleted, `$SEED_DIR` and the other seeders are the only copy of it** (Appendix C), and
-B2's undo window is about 2 days (NOTES.md "Deletion"): the checks are what stands between a bug and lost data.
+The purge deletes archived data from data.everef.net. It keeps the current and the previous year. A purge in 2026
+deletes files dated 2024 or earlier.
 
-Only files in a signed torrent are ever deleted, and every script re-derives what may go from fresh data
-(the torrents, fresh listings of the site, `$SEED_DIR`) rather than trusting what an earlier one wrote. A file is
-deleted only if all of these hold (`lib/purge.py`, `blockers`):
-- it's a data file of a signed torrent in `$SEED_DIR/.torrents/`: never a root file, an `index.json`/`index.html`
-  or anything under `deep-archive/`, and in exactly one torrent;
-- the site has it with the size and modification time the torrent records: the archived version, not a newer
-  upload;
-- it isn't under `ccp/csm`, `ccp/mer`, `market-history/` or `killmails/` (`NEVER_PURGE`);
-- its date, worked out by the code `01-find` selects by (`lib/dating.py`: the earliest of the modification time and any
-  date or year in the file name) is before 1 January of the previous year;
-- `$SEED_DIR` holds a regular file at its path, with the torrent's size and modification time.
+**After a purge, `SEED_DIR` and the other seeders have the only copies of the deleted files.** B2 can restore them for
+about 2 days.
 
-Before the first purge, check the Fuzzwork sync's ID floor is deployed (NOTES.md "Fuzzwork sync cutoff"; the code is
-in `SyncFuzzworkOrdersets`), or the sync would upload deleted ordersets again.
+A file is deleted only if all of these are true:
+- It's in one of the signed torrents.
+- The site still has the same version of it.
+- It's old enough.
+- It isn't in a folder that must stay (`NEVER_PURGE` in `lib/purge.py`).
+- `SEED_DIR` has a matching copy of it.
 
-| Step                         | Run                       | Writes                                                      | Bucket |
-|------------------------------|---------------------------|-------------------------------------------------------------|--------|
-| d00 Preflight                | `./d00-preflight.py`      |                                                             | read   |
-| d01 Find                     | `./d01-find.py`           | `$PURGE_DIR/find/`                                          | read   |
-| d02 Review the list          | manual                    |                                                             |        |
-| d03 Delete                   | `./d03-delete.py`         | `deleted.jsonl`                                             | **delete** |
-| d04 Index the site           | manual                    | the site's `index.json` and `index.html` files              | write  |
+Before the first purge, make sure that the current `sync-fuzzwork-ordersets` is deployed. Older versions upload deleted
+files again.
 
-A step refuses to start unless the one before it completed (d03 needs d01; d02 has no completion file), and
-refuses to run twice. Set `PURGE_DIR` in `torrents.env` (Appendix B) to a new, empty folder, apart from `$SEED_DIR` and
-`$SCRATCH_DIR`.
+| Step                | Run                  | What happens                              |
+|---------------------|----------------------|-------------------------------------------|
+| d00 Preflight       | `./d00-preflight.py` | Checks the setup, seeding and published torrents. |
+| d01 Find            | `./d01-find.py`      | Writes the list of files to delete.       |
+| d02 Review the list | manual               |                                           |
+| d03 Delete          | `./d03-delete.py`    | **Deletes the files on the list.**        |
+| d04 Index the site  | manual               |                                           |
 
 ### d00: Preflight
-Checks the settings, tools, `$PURGE_DIR` (created if missing, must be empty), that `$SEED_DIR` matches its signed
-torrents (every file there, with the size and modification time its torrent records), that qBittorrent seeds every
-torrent cleanly (100%, 0 bytes downloaded), that every torrent is published (its `.torrent` on the site is the signed
-one, its `.txt` is exactly its data files). Reports every problem before aborting.
+Reports every problem it finds. Fix them all before you continue.
 
 ### d01: Find
-Lists the whole site and the contents of every signed torrent, and works out the files to delete by the rules above.
-Nothing is written to the bucket. Aborts, writing nothing, if `$SEED_DIR` doesn't match its torrents, a published torrent
-isn't the signed one, or an old file has no matching copy in `$SEED_DIR`. Writes `find/delete.txt`, the paths to delete,
-and `find/report.txt`.
+Lists the whole site and writes the list. It deletes nothing.
 
-### d02: Review the list (manual)
-Read `$PURGE_DIR/find/report.txt` and `find/delete.txt`:
-- The dates run up to the end of the year before last, and no further. The newest date matches the rule.
-- The datasets are the ones expected. Nothing looks like a current file tools fetch by URL (add one to
-  `TORRENT_EXCLUDE`, or `NEVER_PURGE` in `lib/purge.py`, and run again).
-- "Not the archived version" (a file re-uploaded since it was archived) and anything else flagged under "staying"
-  has been looked at.
-- The total is what's expected.
+### d02: Review the list
+**This is the last manual check. d03 doesn't ask before it deletes.** Read `$PURGE_DIR/find/report.txt` and
+`$PURGE_DIR/find/delete.txt`:
+- The newest date is in the year before the previous year, or earlier.
+- The datasets and the total size are what you expect.
+- No file is a current file that tools fetch by URL.
+- You know why each file under "not the archived version" changed.
 
-To delete less, remove lines from `find/delete.txt`. A line added by hand passes the same checks or stops
-d03. This is the last manual check: d03 deletes what's on the list without asking.
+To keep a file, remove its line from `delete.txt`. To always keep a folder, add it to `NEVER_PURGE`. Then delete
+`$PURGE_DIR/d01-find.done` and run `d01-find` again.
 
 ### d03: Delete
-Deletes `find/delete.txt` from the site. It doesn't ask first: your review of the list is the confirmation. Any check
-that fails stops it with nothing deleted:
-- The list was made under this year's rule, and every line is a data file's path.
-- Every torrent's signature is valid, `$SEED_DIR` matches the torrents, the published torrents are the signed ones, and
-  qBittorrent seeds every one cleanly.
-- Every path on the list passes the rules above, against a fresh listing of the folders the list is in. One blocked
-  path stops the step. Paths already gone are skipped.
-- rclone's dry run would delete exactly the list: none missing, nothing else.
+Checks the list again with fresh data, deletes the files, then checks the site. If a check before the delete fails,
+nothing is deleted. If the delete itself fails part way, run the step again.
 
-Then it deletes with `rclone delete --files-from-raw`, an explicit list, never a prefix or a pattern, with
-`--max-delete` set to its length so rclone itself refuses to delete more. Then it lists those folders once more: every
-path on the list must be gone and every other file that was in them must still be. Writes `deleted.jsonl`.
+Folders that now hold only index files are listed in `$PURGE_DIR/index-only-folders.txt`. The next step updates the
+site, but those folders keep their old index files.
 
-Running it again after a failure finishes the job: files already gone are skipped.
-- Folders left holding nothing but index files are listed in `index-only-folders.txt` and as warnings. They're not
-  deleted: only files in a torrent ever are.
-
-### d04: Index the site (manual)
-`DataIndex` doesn't remove a folder's old index files when it no longer lists it, and its parents still link the
-deleted files until it runs (NOTES.md "Stale index files"). From a checkout with production settings in the environment:
+### d04: Index the site
+Run this from a checkout with the production settings in the environment. Leave `DATA_INDEX_PREFIX` unset.
 ```
 ./gradlew dataIndex
 ```
-Leave `DATA_INDEX_PREFIX` unset, so the whole site is indexed. Then check data.everef.net: a sample of the deleted URLs is a 404 or, for up to 30 days, still cached by Cloudflare
-(NOTES.md "Cloudflare cache"; no purge), the folders in `index-only-folders.txt` no longer list deleted files, and
-`deep-archive/` still lists every torrent. `crawling` jobs (`sync-fuzzwork-ordersets`, the market history scrape) may
-fail between the delete and the index run, and recover on their next run (NOTES.md "Code that depends on deleted
-data"). Then delete `$PURGE_DIR`.
+- Until it completes, `sync-fuzzwork-ordersets` and the market history scrape can fail. They recover on their next run.
+- Open some of the deleted URLs. They return 404, or an old copy from Cloudflare for up to 30 days.
+- Check that `deep-archive/` still lists every torrent.
+- Delete `$PURGE_DIR`.
 
----
+## Maintenance
 
-## Appendix A: How the scripts work
+Do this every month. There is no backup of `SEED_DIR`.
 
-- **Completion files.** Each step writes `$SCRATCH_DIR/<NN>-<step>.done` (the purge's: `$PURGE_DIR/d<NN>-<step>.done`) as its last act, only on success. A step
-  refuses to start if the previous scripted step's file is missing or its own exists. Manual steps have none.
-- **Redoing a step** is deliberate: delete its completion file and every later one by hand. A step that failed wrote no completion file and can simply be run again.
-- **One step at a time.** Every step holds `$SCRATCH_DIR/log/.lock` (the purge's: `$PURGE_DIR/log/.lock`) while it runs.
-- **Output**, like the roll-up scripts: `🚀` once, `🔵` sections, `🟡` warnings (the step carries on), `🔴`
-  errors (the step stops), `✅` last on success. Everything is also
-  logged to `$SCRATCH_DIR/log/<NN>-<step>-<UTC time>.log`.
-- **Show, then go ahead.** The writes (`07-seed`, `09-publish`, `d03-delete`) show what they do, then do it without asking.
-- **Checks re-derive everything** from the bucket, disk, qBittorrent or site. Signatures are verified again before
-  each use.
-- The two signing steps are bash (`lib/sign.sh`), with the same rules.
+1. Run `./check-seed-dir.py --full`. It reads every file and compares it with its checksum, so it's slow. It's read-only
+   and you can run it at any time.
+2. Force a recheck of every torrent in qBittorrent. All of them must return to 100% with 0 bytes downloaded. If a file
+   is damaged, qBittorrent downloads it again from other seeders. If there are none, the file is lost.
 
-## Appendix B: Settings and files
+If qBittorrent loses a torrent, add it again with the content layout "Don't create subfolder" and `SEED_DIR` as the save
+path. The signed `.torrent` files are in `$SEED_DIR/.torrents/`.
 
-`torrents.env` (from `torrents.env.example`, not committed) is read for anything the environment doesn't set; every
-step names the settings the environment overrides.
+To restore deleted files to the site, see NOTES.md "Deletion".
 
-| Setting | What |
-|---|---|
-| `SCRATCH_DIR` | Work files for the current workflow. Empty when it starts; deleted by hand at the end. |
-| `PURGE_DIR` | Work files for a purge (`d00` to `d03`). Empty when it starts; deleted by hand at the end. Separate from `SEED_DIR`, and a different folder from `SCRATCH_DIR`. |
-| `SEED_DIR` | Every published torrent's files, merged into one tree matching data.everef.net (no torrent's own root folder), kept for seeding. Separate from `SCRATCH_DIR`. |
-| `DATA_BUCKET` | The data site's bucket on B2. Its root is the site root. |
-| `RCLONE_CONFIG_EVEREF_ACCOUNT`, `RCLONE_CONFIG_EVEREF_KEY` | The B2 key. |
-| `QBITTORRENT_URL`, `QBITTORRENT_API_KEY` | qBittorrent's Web API and its API key. |
-| `QBITTORRENT_SAVE_PATH` | Optional. `SEED_DIR` as qBittorrent sees it, if different (qBittorrent in Docker, say). |
-| `LOCAL_COPY_DIR` | Optional. A local copy of the data site, laid out like the bucket; `03-load` copies what it has, then the bucket replaces any that don't match. Never trusted. |
-| `MINISIGN_KEY_PATH` | The minisign private key, kept outside this repo and `$SCRATCH_DIR`. Its passphrase is always typed in. |
+## Tests
 
-Everything else is fixed in `lib/workflow.py`: size limits, `TORRENT_EXCLUDE`, `TORRENT_INCLUDE`, the site URL, and the rclone remote
-(configured only from `RCLONE_CONFIG_*`, never your own `rclone.conf`, with `hard_delete=false`; every other `RCLONE_*`
-setting is ignored, and named); and the trackers, `lib/trackers.txt` (not a setting: edit the file to change them).
-
-```
-scripts/deep-archive/
-  README.md, NOTES.md                  # this process; design notes for working on the scripts
-  00-preflight.py … 09-publish.py      # the steps; 04 and 06 are .sh
-  d00-preflight.py … d03-delete.py     # the purge steps (d02 and d04 are manual)
-  check-seed-dir.py                    # standalone SEED_DIR inventory check, not a numbered step
-  lib/                                 # shared code (workflow.py, purge.py, dating.py, merge.py, seed_dir.py, trackers.txt, sign.sh, …), the README and comment templates
-  tests/
-
-$SCRATCH_DIR/                          # one workflow
-  <NN>-<step>.done, NOTES.md (the operator's), log/
-  find/ (files.jsonl, indexes.jsonl, …), manifest.json, feed-backup/
-  <ID>.sha256, <ID>.sha256.minisig     # copied into the torrent, never published
-  <ID>.torrent, <ID>.txt, <ID>.torrent.minisig   # published
-  merge-plan.json                      # 07-seed's merge plan, for resuming
-
-$PURGE_DIR/                            # one purge
-  d<NN>-<step>.done, log/
-  find/ (delete.txt, delete.jsonl, report.txt, summary.json, listing.jsonl.gz)
-  deleted.jsonl, index-only-folders.txt
-
-$SEED_DIR/
-  <every torrent's files, merged, no root folder>   # laid out like data.everef.net
-  <ID>-README.md, <ID>.sha256, <ID>.sha256.minisig, <ID>-index.tar.xz   # each torrent's root files
-  .staging/<ID>/                       # a torrent being built (03-load to 06-sign-torrent); empty between workflows
-  .torrents/<ID>.torrent, <ID>.torrent.minisig   # a signed copy of every published torrent
-```
-
-## Appendix C: Maintenance
-
-`$SEED_DIR` is EVE Ref's only copy of any archived data later deleted from the site (no backup: NOTES.md
-"Durability"). Monthly:
-
-- `./check-seed-dir.py --full`: every file on disk owned by exactly one torrent with no collisions, qBittorrent
-  seeding each one cleanly, and `sha256sum -c` passing for every torrent from the `$SEED_DIR` root. If a problem
-  turns up, it names which torrent and path; investigate before doing anything else.
-- Force a recheck of every torrent in qBittorrent: all at 100% with 0 bytes downloaded, and seeding. If one finds
-  damage, qBittorrent can re-download it from other seeders; if there are none, those files are lost.
+Run `make test-deep-archive` from the repo root. Tests that need libtorrent or rclone are skipped if they aren't
+installed. CI installs libtorrent.

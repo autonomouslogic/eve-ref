@@ -1,9 +1,5 @@
 """
-Tests for 08-check-seed.py: which rows of qBittorrent's torrents/trackers count as a working tracker
-(working_trackers), and which of its torrents/files are still under a root folder (files_with_root_folder,
-NOTES.md "Merged seed directory"), and waiting out qBittorrent's checking with progress (wait_while_checking).
-
-Run from scripts/deep-archive/: python3 -m unittest discover -s tests (or make test-deep-archive).
+Tests for 08-check-seed.py.
 """
 
 import contextlib
@@ -19,8 +15,7 @@ SPEC = importlib.util.spec_from_file_location("check_seed", os.path.join(HERE, "
 check_seed = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(check_seed)
 
-# torrents/trackers lists DHT, PeX and LSD before the torrent's own trackers, with status 2 ("working") whenever
-# they're enabled, which they always are for a public torrent.
+# qBittorrent lists these before the real trackers, and they always work for a public torrent.
 STICKY = [
     {"url": "** [DHT] **", "tier": -1, "status": 2, "msg": ""},
     {"url": "** [PeX] **", "tier": -1, "status": 2, "msg": ""},
@@ -46,7 +41,7 @@ class WorkingTrackersTest(unittest.TestCase):
         self.assertEqual(check_seed.working_trackers(STICKY + trackers), trackers)
 
     def test_trackers_not_working_yet(self):
-        # 1: not contacted yet, 3: updating, 4: not working.
+        # 1 is not contacted, 3 is updating and 4 is not working.
         trackers = [tracker(f"udp://t{status}.example.com:1337/announce", status) for status in (1, 3, 4)]
         self.assertEqual(check_seed.working_trackers(STICKY + trackers), [])
 
@@ -74,7 +69,7 @@ class FilesWithRootFolderTest(unittest.TestCase):
 
 
 class FakeClock:
-    """A clock that only moves when the fake sleep is called."""
+    """A clock that moves only when the fake sleep is called."""
 
     def __init__(self):
         self.now = 0.0
@@ -89,7 +84,7 @@ class FakeClock:
 
 
 class FakeClient:
-    """info() returns the next of the given infos, repeating the last."""
+    """info() returns the given infos in order, then repeats the last one."""
 
     def __init__(self, infos):
         self.infos = list(infos)

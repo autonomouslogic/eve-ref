@@ -1,26 +1,10 @@
 #!/usr/bin/env python3
 """
-check-seed-dir: not a workflow step -- no completion file, and safe to run at any time, independently of any
-workflow in progress (it skips SEED_DIR/.staging/, where one might have files staged). Checks the merged SEED_DIR
-tree (NOTES.md "Merged seed directory") against every signed torrent in SEED_DIR/.torrents/ (lib/seed_dir.py):
+Checks all of SEED_DIR against the signed torrents in SEED_DIR/.torrents/, and that qBittorrent seeds them. It isn't a
+workflow step. It's read-only, and you can run it at any time.
 
-- every file on disk belongs to exactly one torrent, with the size and modification time it records, and no two
-  torrents' paths collide once merged (lib/seed_dir.py's quick_check);
-- qBittorrent is seeding each torrent cleanly: 100% with 0 bytes downloaded, a seeding state, the right save path
-  (check_qbittorrent).
-
-    check-seed-dir.py [--full]
-
---full additionally runs `sha256sum -c <ID>.sha256` from the SEED_DIR root, for every torrent (check_sha256): slow,
-reads every byte of every torrent, where the rest of this script only reads file sizes and modification times.
-
-Used by 00-preflight and 08-check-seed (without --full, quick mode, lib/seed_dir.py's quick_check and
-check_qbittorrent only), and README Appendix C's monthly maintenance (--full, from the command line).
-
-Environment (or torrents.env, see lib/workflow.py):
-    SEED_DIR, QBITTORRENT_URL, QBITTORRENT_API_KEY
-
-Needs libtorrent 2.x and Docker (minisign, for verify_signature).
+Every file must belong to exactly one torrent, with the right size and modification time. With --full it also reads
+every file and compares its checksum, which is slow.
 """
 
 import argparse

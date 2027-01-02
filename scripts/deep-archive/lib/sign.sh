@@ -1,23 +1,10 @@
-# sign.sh: shared by the EVE Ref Deep Archive signing steps (04-sign-sha256.sh, 06-sign-torrent.sh). Sourced, not
-# run. Does for a bash step what lib/workflow.py's Workflow does for the Python ones: reads torrents.env, takes
-# SCRATCH_DIR/log/.lock, refuses to start if the previous scripted step hasn't completed or this one already has,
-# logs to SCRATCH_DIR/log/<NN>-<step>-<UTC time>.log, and writes SCRATCH_DIR/<NN>-<step>.done as the last thing it
-# does.
+# Shared code for the signing steps. Source this file, then call:
 #
 #     sign_step <previous step> <file name>
 #
-# e.g. sign_step 03-load "<ID>.sha256", with <ID> filled in from 01-find.done. The step's own name comes from its
-# script's file name; tests/test_workflow.py checks the previous step matches lib/workflow.py's STEPS.
-#
-# Signs SCRATCH_DIR/<file name> with `minisign -S` through Docker (MINISIGN_IMAGE), with no network and as the
-# calling user, mounting SCRATCH_DIR (read-write, for the signature) and only the key file (read-only), into
-# SCRATCH_DIR/<file name>.minisig. Always prompts for the key's passphrase interactively: it's never put in the
-# environment or torrents.env. Then verifies the signature against the public key in this checkout,
-# ui/public/.well-known/minisign.pub (the one published on the site).
-#
-# Environment (or torrents.env, see lib/workflow.py):
-#     SCRATCH_DIR
-#     MINISIGN_KEY_PATH   path to the minisign private key file (e.g. everef.key), kept outside this repo
+# It follows the same rules as Workflow in lib/workflow.py for settings, the lock, logs and completion files. It signs
+# the file in SCRATCH_DIR with minisign in Docker, and verifies the signature with the public key in this checkout. The
+# container has no network. The passphrase is always typed in, and never stored in a setting.
 
 set -euo pipefail
 
@@ -25,8 +12,8 @@ LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SELF_DIR="$(dirname "$LIB_DIR")"
 STEP_NAME="$(basename "$0" .sh)"
 PUBLIC_KEY="$SELF_DIR/../../ui/public/.well-known/minisign.pub"
-# Pinned by digest (latest as of 2026-10-26): the signing container gets the private key and its passphrase. The same
-# pin as lib/workflow.py's MINISIGN_IMAGE (tests/test_workflow.py checks).
+# Pinned by digest, because the container gets the private key and its passphrase. lib/workflow.py must use the same
+# one.
 MINISIGN_IMAGE="jedisct1/minisign@sha256:ee60186c5d05e342e66cbc81133aa744d026752d909d8ea021a15c4d16b1193b"
 
 die() {
@@ -34,7 +21,7 @@ die() {
   exit 1
 }
 
-# Environment already set wins over torrents.env (lib/workflow.py's load_env does the same).
+# The environment overrides torrents.env, as in load_env.
 load_settings() {
   local env_file="${TORRENTS_ENV:-$SELF_DIR/torrents.env}"
   local pre_scratch_dir="${SCRATCH_DIR-}" pre_minisign_key_path="${MINISIGN_KEY_PATH-}"
@@ -44,7 +31,7 @@ load_settings() {
     source "$env_file"
     set +a
   fi
-  # Named once the log starts, like lib/workflow.py's print_env_overrides.
+  # begin_step shows these after the log starts.
   ENV_OVERRIDES=()
   [[ -n "$pre_minisign_key_path" && "$pre_minisign_key_path" != "${MINISIGN_KEY_PATH:-}" ]] && ENV_OVERRIDES+=(MINISIGN_KEY_PATH)
   [[ -n "$pre_scratch_dir" && "$pre_scratch_dir" != "${SCRATCH_DIR:-}" ]] && ENV_OVERRIDES+=(SCRATCH_DIR)
@@ -57,12 +44,11 @@ load_settings() {
   SCRATCH_DIR="$(cd "$SCRATCH_DIR" && pwd -P)"
 }
 
-# The torrent ID 01-find chose, from its completion file.
 read_torrent_id() {
   python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["torrent_id"])' "$SCRATCH_DIR/01-find.done"
 }
 
-# Same checks as Workflow.begin: one step at a time, never twice, never before the previous one.
+# Does the same checks as Workflow.begin.
 begin_step() {
   local previous="$1"
   mkdir -p "$SCRATCH_DIR/log"
@@ -72,7 +58,7 @@ begin_step() {
   [[ ! -f "$DONE_FILE" ]] || die "$STEP_NAME already completed, refusing to rerun. To redo it on purpose, delete $DONE_FILE and every later step's by hand"
   [[ -f "$SCRATCH_DIR/$previous.done" ]] || die "Earlier step $previous has not completed yet ($SCRATCH_DIR/$previous.done missing)"
   TORRENT_ID="$(read_torrent_id)"
-  # Keep the terminal on fds 3 and 4 for minisign's passphrase prompt, which never goes through tee or the log.
+  # minisign asks for the passphrase on fds 3 and 4, so the prompt doesn't go to the log.
   exec 3>&1 4>&2
   exec > >(tee -a "$SCRATCH_DIR/log/$STEP_NAME-$(date -u +%Y%m%dT%H%M%SZ).log") 2>&1
   echo "🚀 $STEP_NAME: $TORRENT_ID"
@@ -82,7 +68,7 @@ begin_step() {
   fi
 }
 
-# The completion file, in the same format as Workflow.complete.
+# Writes the same format as Workflow.complete.
 complete_step() {
   local name="$1" sig_name="$2" tmp="$DONE_FILE.tmp"
   cat >"$tmp" <<EOF

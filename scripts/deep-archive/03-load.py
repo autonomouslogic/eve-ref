@@ -1,75 +1,15 @@
 #!/usr/bin/env python3
 """
-load: a step of the EVE Ref Deep Archive workflow. Copies exactly the files find selected into the torrent's staging
-folder, SEED_DIR/.staging/<ID>/, from the local copy (LOCAL_COPY_DIR, optional) where it has them and from the data
-site's bucket otherwise, keeping each file's modification time. Then checks the result, snapshots the selected
-folders' index.json into <ID>-index.tar.xz, and computes the SHA-256 manifest the rest of the workflow is built on,
-and the standard `sha256sum`-format checksum file that ends up inside the torrent (04-sign-sha256 signs it;
-05-make-torrent copies both into the staging folder).
+Step 03 of the torrent workflow: copies the selected files to SEED_DIR/.staging/<ID>/ and hashes them.
 
-DRAFT. Reads the bucket and the local copy; writes only to SEED_DIR/.staging/<ID>/ and SCRATCH_DIR.
+1. Copies the files that LOCAL_COPY_DIR has, without checks.
+2. Copies the whole selection from the bucket. rclone replaces each file that differs in size or modification time.
+3. Checks that the staging folder holds exactly the selection.
+4. Puts the index.json files of the selected folders in <ID>-index.tar.xz (NOTES.md "Index snapshot").
+5. Hashes every file and tests .bz2 and .gz files. A damaged archive is only a warning.
+6. Writes SCRATCH_DIR/manifest.json and SCRATCH_DIR/<ID>.sha256, and checks the latter with sha256sum.
 
-    03-load.py
-
-Needs 01-find's completion file, and refuses to run twice (lib/workflow.py).
-
-1. Read the selection, SCRATCH_DIR/find/files.jsonl, and check it: well-formed site paths, no duplicates, and the
-   file count find recorded in its completion file.
-2. Compare it with the staging folder, if it exists from an earlier attempt: files already there with the listed size
-   and modification time are kept. Anything in the folder that isn't in the selection aborts the step before
-   downloading: it needs looking at by hand.
-3. Check there's room in SEED_DIR for what's left to copy.
-4. If LOCAL_COPY_DIR is set, copy every file still to copy that the local copy has into SEED_DIR/.staging/<ID>/, as
-   it is, unchecked. The local copy is only a shortcut, never trusted: old, changed or missing files in it are
-   expected, and step 5 replaces any that don't match the bucket. Two passes:
-   a. `cp -p --reflink=always` of the files not yet in the staging folder. When the local copy is on the same
-      BtrFS filesystem as SEED_DIR, that clones the extents instead of copying the data: almost no space or time.
-      If cp fails (another filesystem, no reflink support) it's a warning, and the next pass copies the data.
-   b. rclone copy --files-from-raw of the same files: skips what the reflink copy already put there (same size and
-      modification time), and copies the rest.
-5. rclone copy --files-from-raw SCRATCH_DIR/find/files.txt (the whole selection, written by 01-find) from the
-   bucket into SEED_DIR/.staging/<ID>/: rclone compares every file already there with the bucket by size and
-   modification time, and downloads those that differ or are missing, keeping the bucket's modification times.
-6. Walk the staging folder again and check every listed file is on disk with the listed size and modification time,
-   and nothing else is. Any problem aborts the step without a completion file; running it again carries on where it
-   stopped.
-7. Read every selected file once, computing its SHA-256 and, for .bz2 and .gz files, testing that the compressed
-   stream decompresses cleanly (tolerating concatenated streams). HASH_WORKERS files at a time: hashlib releases the
-   GIL during update(), so threads parallelize the CPU work (NOTES.md "Torrent size": ~800 MB/s at 6 threads against
-   186 MB/s on one). An archive test failure is reported but doesn't fail the step: corrupt files are archived as
-   they are (README, "Load"); the operator decides whether to accept it before going on.
-8. Download find/indexes.jsonl's files fresh from the bucket into $SCRATCH_DIR/load/index/, check each one covers
-   every selected file in its folder with the selected size and modification time, and tar+xz them into the staging
-   folder's <ID>-index.tar.xz (NOTES.md "Index snapshot"), each member named by its site path. A file the
-   snapshot doesn't cover fails the step: run DataIndex for that prefix, then load again (resumable).
-9. Write SCRATCH_DIR/manifest.json: the selection plus a SHA-256 for every file, with each file's size and
-   modification time as on disk. 05-make-torrent uses it. The index tarball isn't a data
-   file and isn't in the manifest.
-10. Write SCRATCH_DIR/<ID>.sha256 from the manifest plus the index tarball: standard `sha256sum` format
-    ("<hex>  <path>", sorted by path, "\n" line endings), one line per file. Stays in SCRATCH_DIR for now;
-    04-sign-sha256 signs it with minisign, and 05-make-torrent copies both into the torrent's staging folder, so
-    they end up inside the torrent, next to the README. Neither is published standalone: checking a file found
-    another way (e.g. a mirror) needs the torrent. A SCRATCH_DIR/<ID>.sha256.minisig left by an earlier run is
-    removed first: it signs the old file, so 04-sign-sha256 has to sign the new one (05-make-torrent refuses to run
-    without it).
-11. Run `sha256sum -c` on the file just written, from the staging folder: an independent check, with a different
-    tool, of the hashes just computed in Python.
-
-Writes, in SCRATCH_DIR:
-
-    load/
-      local-files-from.txt  the paths copied from the local copy
-      index/                 the downloaded index.json snapshot, before it's tarred up
-    manifest.json           the selection plus a SHA-256 for every file (torrent_id, generated_at, files)
-    <ID>.sha256             the same hashes, standard sha256sum format, index tarball included
-    03-load.done            completion file
-
-Environment (or torrents.env, see lib/workflow.py):
-    SCRATCH_DIR, SEED_DIR
-    DATA_BUCKET, RCLONE_CONFIG_EVEREF_ACCOUNT, RCLONE_CONFIG_EVEREF_KEY   the bucket and B2 key (lib/workflow.py)
-    LOCAL_COPY_DIR   optional: a local copy of the data site, laid out like the bucket
-
-Needs rclone and sha256sum.
+If it fails, run it again. It keeps the files that it has already copied.
 """
 
 import bz2
@@ -112,17 +52,15 @@ from workflow import (  # noqa: E402
 
 STEP = "load"
 
-# rclone parallelism: the selection is tens of thousands of files, mostly small.
 TRANSFERS = 16
 CHECKERS = 32
 STATS_INTERVAL = "30s"
 
-# Hashing.
 CHUNK_SIZE = 4 * MIB
-HASH_WORKERS = 2  # hashlib releases the GIL; kept low to leave CPU free (NOTES.md "Torrent size" measured ~4.3x at 6 threads)
+HASH_WORKERS = 2  # low, to leave CPU time for other work
 PROGRESS_INTERVAL = 30  # seconds
 
-# Files per cp call, to stay well under the argument length limit.
+# Files per cp call, to stay below the limit on argument length.
 REFLINK_BATCH = 500
 
 LOG_SAMPLE = 20
@@ -133,7 +71,7 @@ def folder_of(path):
 
 
 class Selected:
-    """One selected file. mtime is whole seconds, as files.jsonl records it."""
+    """One selected file. mtime is in whole seconds."""
 
     __slots__ = ("path", "size", "mtime")
 
@@ -282,7 +220,6 @@ def main():
             executor.map(lambda f: (f, *hash_and_test(os.path.join(content_dir, f.path))), sorted_files), 1
         ):
             full = os.path.join(content_dir, f.path)
-            # As on disk: the same as selected, except for an index.json that changed since (compare).
             stat = os.stat(full)
             manifest_files.append(
                 {"path": f.path, "size": stat.st_size, "last_modified": iso(stat.st_mtime), "sha256": digest}
@@ -325,14 +262,14 @@ def main():
 
     section("Checksum file")
     sha256_path = os.path.join(workflow.scratch_dir, f"{torrent_id}.sha256")
-    # A signature from an earlier run is of the old checksum file: remove it, so 04-sign-sha256 has to sign this one.
+    # A signature from an earlier run is for the old checksum file.
     minisig_path = sha256_path + ".minisig"
     if os.path.exists(minisig_path):
         os.remove(minisig_path)
         print(f"Removed the earlier run's signature, sign again with 04-sign-sha256: {minisig_path}")
     tar_entry = {"path": tar_name, "sha256": sha256_of(tar_path)}
     write_sha256sums(sha256_path, manifest_files + [tar_entry])
-    print(f"{fmt_count(len(manifest_files) + 1)} files in {sha256_path}") # +1 because it includes the index tar
+    print(f"{fmt_count(len(manifest_files) + 1)} files in {sha256_path}")  # +1 for the index tarball
     verify_sha256sums(sha256_path, content_dir)
     print(f"sha256sum -c: all {fmt_count(len(manifest_files) + 1)} files OK")
 
@@ -356,7 +293,6 @@ def main():
 
 
 def sha256_of(path):
-    """SHA-256 of a file, read in CHUNK_SIZE pieces (for the index tarball, outside the manifest's own hashing)."""
     sha256 = hashlib.sha256()
     with open(path, "rb") as f:
         while True:
@@ -368,7 +304,6 @@ def sha256_of(path):
 
 
 def read_index_list(path):
-    """find/indexes.jsonl: the index.json files to snapshot, same record shape as files.jsonl (Selected)."""
     if not os.path.isfile(path):
         fail(f"Index list not found: {path}")
     files = []
@@ -383,10 +318,8 @@ def read_index_list(path):
 
 def check_index_coverage(index_dir, by_folder):
     """
-    "<path>: <why>" for every selected file (by_folder: folder -> [Selected]) that the downloaded index.json snapshot
-    (index_dir, laid out like the bucket) doesn't cover with its own size and modification time (to the second):
-    missing index.json, invalid JSON, the file not listed, or a size/last_modified mismatch. Matches by file name
-    within the folder's "files" list (DataIndex's IndexFileEntry: name, size, last_modified).
+    Returns a problem for each selected file that the index.json of its folder doesn't list with the same size and
+    modification time. by_folder is {folder: [Selected]}.
     """
     problems = []
     for folder, selected_files in sorted(by_folder.items()):
@@ -426,10 +359,8 @@ def check_index_coverage(index_dir, by_folder):
 
 def write_index_tar(tar_path, index_dir, indexes):
     """
-    Writes the index snapshot tarball (NOTES.md "Index snapshot"): every downloaded index.json, named by its site
-    path so extracting the tarball into the site's root puts each one back in place, PAX format, members in path
-    order, each with the downloaded file's own modification time, uid/gid 0, no uname/gname, mode 0644. The same
-    inputs give the same bytes.
+    Writes the index.json files to a tarball, named by their site paths. The order, owner and mode are fixed, so the
+    same input always gives the same bytes.
     """
     tmp = tar_path + ".tmp"
     with tarfile.open(tmp, "w:xz", format=tarfile.PAX_FORMAT) as tar:
@@ -448,7 +379,7 @@ def write_index_tar(tar_path, index_dir, indexes):
 
 
 def check_index_tar(tar_path, index_dir, indexes):
-    """Reopens the tarball and checks its members' names, sizes and modification times against the downloaded files."""
+    """Opens the tarball again and compares it with the downloaded files."""
     with tarfile.open(tar_path, "r:xz") as tar:
         members = {m.name: m for m in tar.getmembers()}
     expected_names = {entry.path for entry in indexes}
@@ -478,7 +409,7 @@ def check_index_tar(tar_path, index_dir, indexes):
 
 
 def write_sha256sums(path, manifest_files):
-    """Writes the standard sha256sum format: "<hex>  <path>", sorted by path, one line per file."""
+    """Writes the checksum file in the format of sha256sum, sorted by path."""
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         for entry in sorted(manifest_files, key=lambda e: e["path"]):
@@ -487,7 +418,7 @@ def write_sha256sums(path, manifest_files):
 
 
 def write_files_from(path, files):
-    """Writes an rclone --files-from-raw list of the files' paths, and returns its path."""
+    """Writes a list for rclone --files-from-raw, and returns its path."""
     with open(path, "w", encoding="utf-8") as f:
         f.writelines(o.path + "\n" for o in files)
     return path
@@ -499,10 +430,8 @@ def exists_in(content_dir, selected):
 
 def reflink_copy(source_dir, content_dir, files):
     """
-    Copies the files from source_dir into content_dir with `cp -p --reflink=always`, keeping their relative paths and
-    modification times. On BtrFS (or any reflink filesystem) with both on the same filesystem, that clones the extents
-    instead of copying the data. Returns the number of files copied, or None, with a warning, if cp failed: the
-    rclone copy after it then copies whatever is missing the slow way, and replaces anything cp left half-done.
+    Copies the files with cp --reflink=always, which takes almost no space or time on a file system such as BtrFS.
+    Returns the number of files, or None if cp failed. The rclone copy after this one copies what is missing.
     """
     copied = 0
     copied_bytes = 0
@@ -533,10 +462,7 @@ def reflink_copy(source_dir, content_dir, files):
 
 
 def format_progress(done, total, done_bytes, total_bytes, elapsed):
-    """
-    One status line: files and bytes done, elapsed time, rate, and ETA. The ETA is worked out from the file rate, since
-    a reflink costs per file rather than per byte.
-    """
+    """One progress line. The ETA uses the file rate, because a reflink costs the same for any file size."""
     rate = done / elapsed if elapsed > 0 else 0
     eta = fmt_duration((total - done) / rate) if rate > 0 else "unknown"
     return (
@@ -546,7 +472,7 @@ def format_progress(done, total, done_bytes, total_bytes, elapsed):
 
 
 def rclone_copy(source, content_dir, files_from, *args):
-    """rclone copy of exactly the listed files, keeping modification times and skipping files already there."""
+    """Copies only the listed files. rclone skips files that are already there."""
     rclone_run(
         "copy",
         source,
@@ -567,7 +493,7 @@ def rclone_copy(source, content_dir, files_from, *args):
 
 
 def read_selection(path, find_done):
-    """The selected files from files.jsonl, checked. Fails on any problem, listing every one."""
+    """Reads and checks files.jsonl. Fails on any problem."""
     if not os.path.isfile(path):
         fail(f"Selection not found: {path}")
     files = []
@@ -610,16 +536,13 @@ class State:
         self.matching = set()  # paths on disk with the listed size and modification time
         self.missing = []
         self.different = []  # "path: why"
-        self.extra = []  # paths on disk that aren't selected, symlinks and other non-files included
+        self.extra = []  # paths on disk that aren't selected, or aren't regular files
 
 
 def compare(content_dir, files, root_names=frozenset()):
     """
-    The staging folder against the selection, by size and modification time (to the second), every file strictly
-    checked (no more index.json exemption: it's never selected, NOTES.md "Index snapshot"). root_names (the README,
-    checksum file, its signature and the index tarball) are skipped entirely, neither required nor flagged as extra:
-    05-make-torrent and this step's own index snapshot section write them before the torrent is made, and a rerun of
-    load must not trip over them.
+    Compares the staging folder with the selection by size and modification time. It ignores the root files of the
+    torrent, because an earlier run can have written them.
     """
     state = State()
     selected = {f.path: f for f in files}
@@ -627,7 +550,7 @@ def compare(content_dir, files, root_names=frozenset()):
     for dirpath, dirnames, filenames in os.walk(content_dir, followlinks=False):
         rel_dir = os.path.relpath(dirpath, content_dir)
         rel_dir = "" if rel_dir == "." else rel_dir.replace(os.sep, "/")
-        # Symlinks to folders are listed in dirnames, and never walked into.
+        # os.walk lists symlinks to folders in dirnames and doesn't follow them.
         for name in sorted(filenames + [d for d in dirnames if os.path.islink(os.path.join(dirpath, d))]):
             if rel_dir == "" and name in root_names:
                 continue
@@ -650,10 +573,7 @@ def compare(content_dir, files, root_names=frozenset()):
 
 
 def hash_and_test(path):
-    """
-    SHA-256 of the file and, for .bz2/.gz files, an archive test error (or None): reads the file once, feeding
-    every chunk to both the digest and the decompression test.
-    """
+    """Returns (SHA-256, archive error or None). It reads the file once for both."""
     sha256 = hashlib.sha256()
     tester = _archive_tester(path)
     archive_error = None
@@ -674,7 +594,6 @@ def hash_and_test(path):
 
 
 def _archive_tester(path):
-    """A streaming decompression test for the file's extension, or None if it isn't one we test."""
     if path.endswith(".bz2"):
         return _Bz2Tester()
     if path.endswith(".gz"):
@@ -683,7 +602,7 @@ def _archive_tester(path):
 
 
 class _Bz2Tester:
-    """Feeds raw bytes through bz2 decompression, tolerating concatenated streams."""
+    """Decompresses bz2 data, which can have more than one stream."""
 
     def __init__(self):
         self._decompressor = bz2.BZ2Decompressor()
@@ -702,7 +621,7 @@ class _Bz2Tester:
 
 
 class _GzipTester:
-    """Feeds raw bytes through gzip (zlib) decompression, tolerating concatenated members."""
+    """Decompresses gzip data, which can have more than one member."""
 
     def __init__(self):
         self._decompressor = zlib.decompressobj(zlib.MAX_WBITS | 16)
@@ -721,7 +640,6 @@ class _GzipTester:
 
 
 def report_problems(title, items, report=error):
-    """Lists a sample of the items, as errors (the step then stops) or, with report=warning, as warnings."""
     report(f"{title}: {fmt_count(len(items))}, e.g.")
     for item in items[:LOG_SAMPLE]:
         report(f"  {item}")

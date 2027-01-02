@@ -1,58 +1,12 @@
 #!/usr/bin/env python3
 """
-seed: a step of the EVE Ref Deep Archive workflow. Moves the torrent's staged content folder,
-SEED_DIR/.staging/<ID>/, into the merged SEED_DIR tree (NOTES.md "Merged seed directory"), then adds the torrent to
-qBittorrent with content layout NoSubfolder, so it checks the files at their site paths, directly under SEED_DIR,
-instead of downloading them.
+Step 07 of the torrent workflow: moves the staged files into SEED_DIR and adds the torrent to qBittorrent.
 
-DRAFT. Writes SEED_DIR/.torrents/, merges SEED_DIR/.staging/<ID>/ into SEED_DIR itself (never copies: every file is
-hard-linked, then the staging copy is removed), and writes to qBittorrent and SCRATCH_DIR.
+It links each file to its site path in SEED_DIR, checks the links, then removes the staged copies (lib/merge.py). An
+existing file is never replaced. If it's interrupted, run it again.
 
-    07-seed.py
-
-Needs 06-sign-torrent's completion file, and refuses to run twice (lib/workflow.py).
-
-1. Verify SCRATCH_DIR/<ID>.torrent.minisig (lib/workflow.py's verify_signature), then copy the .torrent and its
-   signature into SEED_DIR/.torrents/ (already there, identically, if this is a resumed run).
-2. Load the .torrent, check its name and v1 info-hash match 05-make-torrent's, and read every file's path (relative
-   to the torrent's own root folder -- BEP 3's "files" list already is), size and modification time straight from
-   its raw bencoded info dict (read_torrent_entries; libtorrent's typed API doesn't expose mtime once loaded). v1
-   only has no pad files to filter out (NOTES.md "Piece alignment").
-3. Build the merge plan (lib/merge.py's build_plan): for every file, stat it in the staging folder and record its
-   (dev, ino) there, failing if it's missing or doesn't match the torrent's size/modification time. Saved to
-   SCRATCH_DIR/merge-plan.json so a later run can resume once staging files start being removed (step 5) and can no
-   longer be stat'd to rebuild the plan.
-4. Hard-link every file from the staging folder to its site path directly under SEED_DIR (root files -- the README,
-   checksum file, its signature, the index tarball -- have no further path segments, so they land at SEED_DIR's own
-   root; data files land at their data.everef.net path). Never overwrites an existing target (lib/merge.py's
-   link_all): a target that's already there must be the very file just linked (resuming), or this fails -- a real
-   collision 01-find's merge_conflicts should have already ruled out.
-5. Verify every target (lib/merge.py's verify_all), then remove the staging copies (lib/merge.py's unlink_staging:
-   never the last copy of a file) and the now-empty staging folder.
-6. Add the .torrent to qBittorrent with save path QBITTORRENT_SAVE_PATH (SEED_DIR as qBittorrent sees it; SEED_DIR
-   itself if not set), automatic torrent management off, content layout NoSubfolder (the files are already directly
-   under the save path, step 4 having merged them out of the torrent's own root folder).
-7. Read the torrent's files back from qBittorrent (torrents/files) and check their names are exactly step 2's
-   relative paths, with no root folder: confirms NoSubfolder actually took.
-8. Wait for qBittorrent to report the torrent. Super seeding is left off (NOTES.md "Super seeding"). No recheck is
-   triggered: qBittorrent checks the files when the torrent is added.
-
-If qBittorrent's resume data for this torrent is ever lost and it has to be re-added, it must be re-added with
-content layout NoSubfolder, never Original (qBittorrent's own default): Original would look for the files under
-SEED_DIR/<ID>/, which no longer exists once this step has run, and the torrent would show as 0% downloaded. No data
-is lost -- the files are still at their site paths -- but the re-add has to ask for NoSubfolder by hand.
-
-Writes:
-    SEED_DIR/.torrents/<ID>.torrent, <ID>.torrent.minisig
-    SEED_DIR/<every torrent path, merged, no root folder>
-    SCRATCH_DIR/merge-plan.json
-    07-seed.done             completion file
-
-Environment (or torrents.env, see lib/workflow.py):
-    SCRATCH_DIR, SEED_DIR, QBITTORRENT_URL, QBITTORRENT_API_KEY
-    QBITTORRENT_SAVE_PATH   optional: SEED_DIR as qBittorrent sees it, if different (e.g. qBittorrent in Docker)
-
-Needs libtorrent 2.x.
+The torrent must have the content layout NoSubfolder. With Original, qBittorrent doesn't find the files and starts to
+download (NOTES.md "Merged seed directory").
 """
 
 import filecmp
@@ -80,7 +34,7 @@ from workflow import (  # noqa: E402
 )
 
 STEP = "seed"
-WAIT_TIMEOUT = 60  # seconds, for qBittorrent to report the torrent after adding it
+WAIT_TIMEOUT = 60  # seconds for a new torrent to show up in qBittorrent
 WAIT_INTERVAL = 2
 LOG_SAMPLE = 20
 
@@ -190,10 +144,7 @@ def main():
 
 
 def copy_torrent_files(torrents_dir, scratch_dir, torrent_id):
-    """
-    Copies <ID>.torrent and its .minisig from SCRATCH_DIR into SEED_DIR/.torrents/. If already there (an earlier,
-    interrupted run having copied them), they must be byte-identical to what's being copied now, or this fails.
-    """
+    """Copies the .torrent and its signature to SEED_DIR/.torrents/. Fails if a different copy is there."""
     for name in (f"{torrent_id}.torrent", f"{torrent_id}.torrent.minisig"):
         src = os.path.join(scratch_dir, name)
         dst = os.path.join(torrents_dir, name)
@@ -209,7 +160,7 @@ def copy_torrent_files(torrents_dir, scratch_dir, torrent_id):
 
 
 def check_torrent_identity(torrent_path, torrent_id, expected_v1_hash):
-    """The .torrent's name and v1 info-hash match what 05-make-torrent recorded, before anything is merged from it."""
+    """Checks that this is the torrent that 05-make-torrent made."""
     import libtorrent as lt
 
     ti = lt.torrent_info(torrent_path)
@@ -222,10 +173,8 @@ def check_torrent_identity(torrent_path, torrent_id, expected_v1_hash):
 
 def read_torrent_entries(torrent_path):
     """
-    (relative path, size, modification time) for every file in a .torrent (root files and data files alike),
-    straight from its raw bencoded info dict: BEP 3's "files" list paths are already relative to the torrent's own
-    name/root folder, so there's no prefix left to strip. libtorrent's typed torrent_info doesn't expose a file's
-    mtime once loaded (NOTES.md "libtorrent"), hence reading the raw dict instead.
+    Returns (path, size, modification time) for every file in the torrent. It reads the bencoded data, because
+    libtorrent doesn't return modification times.
     """
     import libtorrent as lt
 
@@ -241,9 +190,8 @@ def read_torrent_entries(torrent_path):
 
 def load_or_build_plan(plan_path, content_dir, seed_dir, entries):
     """
-    The merge plan from SCRATCH_DIR/merge-plan.json if an earlier run already built one (trusted as is: by the time
-    it exists, files may already have been unlinked from the staging folder and can no longer be stat'd to rebuild
-    it), or built fresh from entries and saved there.
+    Returns the saved merge plan from an earlier run, or builds and saves a new one. The plan can't be built again after
+    files have left the staging folder.
     """
     if os.path.isfile(plan_path):
         with open(plan_path, encoding="utf-8") as f:
@@ -260,7 +208,7 @@ def load_or_build_plan(plan_path, content_dir, seed_dir, entries):
 
 
 def check_no_subfolder(client, qbittorrent_id, entries):
-    """qBittorrent's torrents/files reports exactly entries' relative paths: NoSubfolder actually took."""
+    """Checks that qBittorrent uses the NoSubfolder layout."""
     try:
         reported = client.files(qbittorrent_id)
     except QbittorrentError as e:

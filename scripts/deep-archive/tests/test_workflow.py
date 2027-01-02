@@ -1,10 +1,5 @@
 """
-Tests for lib/workflow.py's shared helpers: dataset/year classification (classify_path), the torrent comment
-(render_comment), timestamp formatting (iso/parse_iso), and the file list format (file_list_problems,
-site_path_problem). These are shared by 01-find, 03-load, 05-make-torrent, 09-publish and the purge scripts, so a
-regression here would hit every one of them.
-
-Run from scripts/deep-archive/: python3 -m unittest discover -s tests (or make test-deep-archive).
+Tests for lib/workflow.py.
 """
 
 import contextlib
@@ -83,7 +78,7 @@ class ClassifyPathTest(unittest.TestCase):
         self.assertEqual(classify_path("robots.txt"), (None, ""))
 
     def test_first_year_folder_wins(self):
-        # A year-looking directory inside the dataset name itself (not realistic, but the first match should win).
+        # The first folder that looks like a year counts.
         self.assertEqual(classify_path("a/2020/b/2021/file.json"), (2020, "a"))
 
 
@@ -139,7 +134,7 @@ class TorrentExcludedTest(unittest.TestCase):
     def test_config_rolled_up_history(self):
         self.assertTrue(self.excluded("structures/history/2026/2026-01-01/structures-2026-01-01_00-00-00.v2.json.bz2"))
         self.assertFalse(self.excluded("structures/history/structures-2023.tar.xz"))
-        # Too new to be rolled up yet: excluded until it is.
+        # This dataset has no rollups yet.
         self.assertTrue(self.excluded("military-campaigns/history/2026/2026-01-01/a.json.bz2"))
 
     def test_config_history_backfills(self):
@@ -279,7 +274,7 @@ class MergeConflictsTest(unittest.TestCase):
         self.assertIn("collide", problems[0])
 
     def test_unicode_normalisation_collision(self):
-        # "é" (e + combining acute) vs "é" (é precomposed): same text, different bytes.
+        # One has a combining accent and the other has a single character.
         problems = merge_conflicts(["a/café.txt", "a/café.txt"])
         self.assertEqual(len(problems), 1)
 
@@ -288,7 +283,7 @@ class MergeConflictsTest(unittest.TestCase):
         self.assertIn("already-archived", problems[0])
 
     def test_identical_path_in_both_is_not_a_conflict(self):
-        # Exact duplicates are the caller's own problem (already_archived), not merge_conflicts'.
+        # The caller checks for equal paths.
         self.assertEqual(merge_conflicts(["a/b.txt"], ["a/b.txt"]), [])
 
     def test_file_folder_clash_new_is_the_file(self):
@@ -306,7 +301,6 @@ class MergeConflictsTest(unittest.TestCase):
         self.assertEqual(len(problems), 1)
 
     def test_clash_between_two_existing_paths_is_not_reported(self):
-        # Already-archived paths are assumed clean with each other; only new paths matter here.
         self.assertEqual(merge_conflicts([], ["a/b", "a/b/c"]), [])
 
     def test_unrelated_paths_are_not_folder_conflicts(self):
@@ -332,13 +326,8 @@ class ReadListingGzTest(unittest.TestCase):
 
 
 class LoadEnvTest(unittest.TestCase):
-    """
-    Of all RCLONE_* settings, load_env keeps only the B2 key, so nothing left in the operator's shell (a filter, a
-    flag, another option for the remote) changes what rclone lists or deletes.
-    """
-
     def load(self, environ, env_file=None):
-        """The RCLONE_* settings after load_env, with this environment and torrents.env (None: no file)."""
+        """The RCLONE_* settings after load_env. env_file is the content of torrents.env, or None."""
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "torrents.env")
             if env_file is not None:
@@ -378,7 +367,7 @@ class LoadEnvTest(unittest.TestCase):
 
 
 class MinisignImageTest(unittest.TestCase):
-    """minisign's Docker image is pinned by digest, the same for verifying (lib/workflow.py) and signing (sign.sh)."""
+    """lib/workflow.py and lib/sign.sh must use the same pinned image."""
 
     def test_pinned_by_digest(self):
         self.assertRegex(MINISIGN_IMAGE, r"^jedisct1/minisign@sha256:[0-9a-f]{64}$")
@@ -390,10 +379,10 @@ class MinisignImageTest(unittest.TestCase):
 
 
 class StepsTest(unittest.TestCase):
-    """STEPS numbers the scripts and their completion files; the two must never drift apart."""
+    """The names of the scripts must match STEPS."""
 
     def scripts(self):
-        """step_name -> script file name, for every numbered .py and .sh script."""
+        """{step name: file name} for every step script."""
         names = os.listdir(os.path.join(HERE, ".."))
         return {name.rsplit(".", 1)[0]: name for name in names if re.match(r"^\d\d-.*\.(py|sh)$", name)}
 
@@ -406,7 +395,7 @@ class StepsTest(unittest.TestCase):
         self.assertEqual(len(self.scripts()), len([n for n in names if re.match(r"^\d\d-.*\.(py|sh)$", n)]))
 
     def test_bash_steps_wait_for_the_previous_scripted_step(self):
-        # lib/sign.sh can't read STEPS: each bash step names its previous step itself, in its sign_step call.
+        # The signing steps name their previous step themselves.
         for name, script in self.scripts().items():
             if not script.endswith(".sh"):
                 continue

@@ -1,10 +1,5 @@
 """
-Tests for the purge (lib/purge.py and d00-preflight.py to d03-delete.py): what may be deleted (blockers), the plan
-and the check of a reviewed list (plan_purge, verify_list), reading rclone's dry run, index-only folders, the
-published-torrent check, the step rules, d01-find and d03-delete against a fake site, and the delete itself with a
-real rclone on a local folder (skipped if rclone isn't installed).
-
-Run from scripts/deep-archive/: python3 -m unittest discover -s tests (or make test-deep-archive).
+Tests for the purge (lib/purge.py, d00 to d03).
 """
 
 import contextlib
@@ -68,7 +63,7 @@ def quietly(function, *args, **kwargs):
 
 
 class Fixture(unittest.TestCase):
-    """A SEED_DIR holding the archived files, an archive, and a site listing that matches them."""
+    """A SEED_DIR with the archived files, and a site listing that matches it."""
 
     FILES = {OLD_FILE: OLD, OLD_FILE_2: OLD, LAST_YEAR_FILE: LAST_YEAR, THIS_YEAR_FILE: THIS_YEAR}
 
@@ -454,7 +449,7 @@ class PurgeWorkflowTest(Fixture):
 
 
 class RunTest(Fixture):
-    """d01-find and d03-delete end to end against a fake site, with rclone, qBittorrent and the torrents patched."""
+    """Runs d01-find and d03-delete against a fake site. rclone, qBittorrent and the torrents are patched."""
 
     def setUp(self):
         super().setUp()
@@ -760,7 +755,7 @@ class CheckSiteTest(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("rclone"), "rclone isn't installed")
 class RealRcloneTest(unittest.TestCase):
-    """delete_files with a real rclone, on a local folder in place of the bucket."""
+    """Runs delete_files with a real rclone on a local folder."""
 
     LISTED = ["a/old.zip", "a/[x]*.zip", "a/# {y}.zip", "b/sp ace?.zip"]
     OTHERS = ["a/old.zip.extra", "a/xy.zip", "a/index.json", "b/sp aceZ.zip", "b/new.zip", "index.html"]

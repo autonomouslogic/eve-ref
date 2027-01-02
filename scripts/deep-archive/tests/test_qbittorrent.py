@@ -1,8 +1,5 @@
 """
-Tests for lib/qbittorrent.py: authenticating with the Web API key (Authorization: Bearer on every request), adding a
-torrent, and qBittorrent's torrent ID.
-
-Run from scripts/deep-archive/: python3 -m unittest discover -s tests (or make test-deep-archive).
+Tests for lib/qbittorrent.py.
 """
 
 import os
@@ -38,8 +35,7 @@ class ClientAuthTest(unittest.TestCase):
         self.assertEqual([r.get_header("Authorization") for r in requests], [None, None])
 
     def test_default_port_left_out_of_host(self):
-        # qBittorrent's host header validation rejects "Host: example.lan:80" with 401, and urllib sends the port
-        # whenever the URL has one.
+        # qBittorrent rejects a Host header with the default port.
         for url, host in (
             ("http://example.lan:80", "example.lan"),
             ("https://example.lan:443", "example.lan"),
@@ -62,19 +58,17 @@ class AddTorrentTest(unittest.TestCase):
         return urlopen.call_args.args[0].data
 
     def test_original_keeps_the_torrents_root_folder(self):
-        # The files are looked for in /downloads/<torrent name>/.
         self.assertIn(b'name="contentLayout"\r\n\r\nOriginal\r\n', self.add(b"Ok.", "Original"))
 
     def test_no_subfolder_for_the_merged_tree(self):
-        # 07-seed: the files are already directly under save_path, merged out of the torrent's own root folder.
         self.assertIn(b'name="contentLayout"\r\n\r\nNoSubfolder\r\n', self.add(b"Ok.", "NoSubfolder"))
 
     def test_ok_text(self):
-        # qBittorrent before 5.2.
+        # Before qBittorrent 5.2.
         self.add(b"Ok.")
 
     def test_json_success(self):
-        # qBittorrent 5.2+.
+        # qBittorrent 5.2 and later.
         self.add(b'{"added_torrent_ids":["64d67e474d13c31da81afecb310bac2082dd416e"],"failure_count":0,'
                  b'"pending_count":0,"success_count":1}')
 

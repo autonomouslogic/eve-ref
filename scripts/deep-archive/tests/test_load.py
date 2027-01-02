@@ -1,8 +1,5 @@
 """
-Tests for 03-load.py: comparing the staging folder with the selection (compare), the index snapshot (read_index_list,
-check_index_coverage, write_index_tar/check_index_tar), and the checksum file (write_sha256sums, sha256_of).
-
-Run from scripts/deep-archive/: python3 -m unittest discover -s tests (or make test-deep-archive).
+Tests for 03-load.py.
 """
 
 import importlib.util
@@ -246,9 +243,6 @@ class CheckIndexCoverageTest(unittest.TestCase):
 
 
 class IndexTarTest(unittest.TestCase):
-    """write_index_tar then check_index_tar: the tarball holds exactly the downloaded index.json files, named by their
-    site paths so that extracting it into the site's root puts them back in place, and the two round-trip."""
-
     def test_round_trip(self):
         with tempfile.TemporaryDirectory() as index_dir, tempfile.TemporaryDirectory() as out_dir:
             for folder, content in (("a", b"{}"), ("a/b", b'{"x": 1}')):

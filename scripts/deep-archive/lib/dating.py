@@ -1,6 +1,5 @@
 """
-dating: how a file on data.everef.net is dated (NOTES.md "Dating"). 01-find selects by it and the purge scripts
-(d01-find, d03-delete) decide by it, so both always agree on a file's date.
+The date of a file on the site. 01-find and the purge both use it, so they always agree.
 """
 
 import datetime
@@ -8,7 +7,7 @@ import re
 
 NAME_DATE_RE = re.compile(r"(?<![0-9])([0-9]{4})-([0-9]{2})-([0-9]{2})(?![0-9])")
 NAME_YEAR_RE = re.compile(r"(?<![0-9])([0-9]{4})(?![0-9])")
-# Earlier numbers in a file name aren't years: EVE Online was released in 2003.
+# EVE Online was released in 2003, so an earlier number isn't a year.
 FIRST_YEAR = 2003
 
 
@@ -18,8 +17,8 @@ def file_name(path):
 
 def file_date(path, modified):
     """
-    (date, dated_by): the earliest of the modification date ("modified"), any ISO date in the file name ("name date"),
-    and 31 December of any year in the file name ("name year"). On a tie, the first of those.
+    Returns (date, source). The date is the earliest of the modification date ("modified"), a date in the file name
+    ("name date"), and 31 December of a year in the file name ("name year").
     """
     name = file_name(path)
     dates = [(modified, "modified")]

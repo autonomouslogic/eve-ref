@@ -1,39 +1,17 @@
 #!/usr/bin/env python3
 """
-d03-delete: a step of the EVE Ref Deep Archive purge (README "Purge"). The permanent one: checks the reviewed list
-(find/delete.txt) against fresh data, deletes it from the data site, then checks what's left.
+Step d03 of the purge: deletes the files in find/delete.txt from the site. **It doesn't ask first.**
 
-    d03-delete.py
+1. Checks the torrents, SEED_DIR, qBittorrent and every path on the list again with fresh data. Any problem stops the
+   step before the delete.
+2. Deletes the files with rclone, after a dry run that must match the list exactly.
+3. Lists the folders again. The listed files must be gone, and all other files must still be there.
 
-Doesn't ask before deleting: reviewing the list (d02) is the confirmation. Any check that fails stops the step with
-nothing deleted. Needs d01-find's completion file, and refuses to run twice once it completes (lib/purge.py). If it
-fails part way through deleting, running it again finishes the job: files already gone are skipped.
+If the delete fails part way, run it again. Files that are already gone are skipped.
 
-1. Checks the list: made under this year's rule, and every line the path of a data file.
-2. Reads everything again (lib/purge.py, load_state): the torrents and their signatures, SEED_DIR against them, and the
-   published torrents. qBittorrent must be seeding every torrent cleanly.
-3. Lists afresh only the folders the list is in (listing_scopes): a year folder, recursively, or a folder without a
-   year folder, not recursively. Verifies every path on the list by the same rules as d01-find: one that is blocked
-   now fails the step.
-4. Runs rclone's dry run of the list, which must match it exactly, then deletes the same list with
-   `rclone delete --files-from-raw` -- never a prefix or a pattern -- and --max-delete set to its length. B2
-   soft-deletes (hard_delete is fixed to false, lib/workflow.py), but treat this as permanent (NOTES.md "Deletion").
-5. Lists those folders again: every path on the list must be gone, and every other file that was in them must still
-   be. Folders the delete left holding only index.html/index.json are listed in index-only-folders.txt: they aren't
-   deleted (only files in a torrent ever are), DataIndex has to be run for them (README "Purge"). That check reads
-   the rest of the site from d01-find's listing (find/listing.jsonl.gz).
-
-Writes, in PURGE_DIR:
-
-    deleted.jsonl            every path on the list, with size, last_modified, date, dated_by and torrent_id
-    index-only-folders.txt   folders the delete left with nothing but index files (if any)
-    d03-delete.done          completion file
-
-Environment (or torrents.env, see lib/workflow.py):
-    PURGE_DIR, SEED_DIR, DATA_BUCKET, RCLONE_CONFIG_EVEREF_ACCOUNT, RCLONE_CONFIG_EVEREF_KEY,
-    QBITTORRENT_URL, QBITTORRENT_API_KEY, QBITTORRENT_SAVE_PATH
-
-Needs rclone, libtorrent 2.x and Docker.
+Writes to PURGE_DIR:
+    deleted.jsonl            the deleted files
+    index-only-folders.txt   folders that now hold only index files (NOTES.md "Stale index files")
 """
 
 import datetime
@@ -116,7 +94,6 @@ def main():
 
 
 def read_reviewed_list(workflow):
-    """The paths in find/delete.txt, sorted. Fails if there are none, or one isn't a data file's path."""
     section("Reviewed list")
     list_path = os.path.join(workflow.purge_dir, "find", "delete.txt")
     if not os.path.isfile(list_path):
@@ -131,8 +108,8 @@ def read_reviewed_list(workflow):
 
 def site_after_delete(workflow, scopes, after):
     """
-    The site's paths now, for the index-only check: the listing d01-find made outside the scopes (a folder above
-    them can hold files only there), and the fresh listing inside them.
+    The paths on the site after the delete. It uses the fresh listing for the folders on the list, and the listing from
+    d01-find for the rest.
     """
     snapshot = read_listing(os.path.join(workflow.purge_dir, "find", "listing.jsonl.gz"))
     return [path for path in snapshot if not in_scopes(path, scopes)] + list(after)
@@ -146,7 +123,7 @@ def report_gone(gone):
 
 
 def check_site(listed, before, after):
-    """Fails unless every listed path is gone and every other path that was on the site before is still there."""
+    """Fails unless every listed file is gone and every other file is still there."""
     fail_on(
         [f"{p}: vanished" for p in sorted(before - after - listed)],
         "Files that weren't on the list are gone from the site: restore them (NOTES.md \"Deletion\")",
@@ -160,7 +137,7 @@ def check_site(listed, before, after):
 
 
 def report_index_only_folders(workflow, after, listed):
-    """Writes index-only-folders.txt and warns, if the delete left any. Returns the folders."""
+    """Writes index-only-folders.txt if there are any. Returns the folders."""
     stale = index_only_folders(after, listed)
     if stale:
         write_text(os.path.join(workflow.purge_dir, "index-only-folders.txt"), "".join(f + "\n" for f in stale))

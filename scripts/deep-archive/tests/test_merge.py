@@ -1,8 +1,5 @@
 """
-Tests for lib/merge.py: moving a torrent's staged files into the merged SEED_DIR tree (build_plan, link_all,
-verify_all, unlink_staging, remove_empty_staging_dirs), and that every step is safe to run again partway through.
-
-Run from scripts/deep-archive/: python3 -m unittest discover -s tests (or make test-deep-archive).
+Tests for lib/merge.py.
 """
 
 import os
@@ -140,7 +137,7 @@ class UnlinkStagingTest(MergeTestCase):
     def test_never_unlinks_the_only_copy(self):
         self.write_staging("a/b.csv")
         plan = merge.build_plan(self.staging_dir, self.seed_dir, [("a/b.csv", 1, MTIME)])
-        # Not linked: the staging file has only one link to itself.
+        # The staged file has no second link.
         with self.assertRaises(merge.MergeError):
             merge.unlink_staging(plan)
         self.assertTrue(os.path.exists(plan[0]["staging"]))

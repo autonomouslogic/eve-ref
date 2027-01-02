@@ -1,7 +1,5 @@
 """
-Tests for 00-preflight.py: a missing tool aborts preflight right after the Tools section, before the later checks.
-
-Run from scripts/deep-archive/: python3 -m unittest discover -s tests (or make test-deep-archive).
+Tests for 00-preflight.py.
 """
 
 import importlib.util
@@ -123,8 +121,6 @@ class PrepareDirTest(unittest.TestCase):
 
 
 class AfterLocalTorrentsTest(unittest.TestCase):
-    """A torrent made here but not published yet doesn't show in the bucket: its ID must not be reused."""
-
     ID = "everef-eve-online-deep-archive-%02d"
 
     def after(self, local_sequences, next_sequence):
@@ -152,10 +148,8 @@ class AfterLocalTorrentsTest(unittest.TestCase):
 
 
 class CheckRemoteTest(unittest.TestCase):
-    """check_remote also picks the next sequential torrent ID from the published .torrent files."""
-
     def check_remote(self, lsjson_results):
-        """lsjson_results: queue of (stdout, error_line) for successive run_rclone('lsjson', ...) calls."""
+        """lsjson_results has a (stdout, error line) for each rclone call."""
         checks = preflight.Checks()
         env = {
             "DATA_BUCKET": "bucket",
@@ -209,8 +203,6 @@ class CheckRemoteTest(unittest.TestCase):
 
 
 class CheckQbittorrentTest(unittest.TestCase):
-    """qBittorrent must run libtorrent 2.x (a failure); older than MIN_LIBTORRENT_VERSION is only a warning."""
-
     def check(self, libtorrent_version):
         checks = preflight.Checks()
         env = {"QBITTORRENT_URL": "http://localhost:8080"}

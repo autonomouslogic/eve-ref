@@ -1,18 +1,8 @@
 """
-merge: moves a torrent's staged content folder (SEED_DIR/.staging/<ID>/) into the merged SEED_DIR tree by
-hard-linking every file to its site path directly under SEED_DIR, then removing the staging copy, so the torrent's
-own root folder never appears under SEED_DIR itself (NOTES.md "Merged seed directory"). Used by 07-seed, between
-copying the signed .torrent into SEED_DIR/.torrents/ and adding it to qBittorrent with content layout NoSubfolder.
+Moves the staged files of a torrent into SEED_DIR with hard links (NOTES.md "Merged seed directory").
 
-A plan (build_plan) is computed once and can be saved by the caller (07-seed writes it to
-$SCRATCH_DIR/merge-plan.json) so a later run can resume after an interruption: once a staging file is unlinked,
-build_plan can no longer stat it to recompute its (dev, ino), so a resumed run must read the saved plan back
-instead of rebuilding it.
-
-Every step here is safe to call again on a plan that's partly done:
-- link_all never overwrites an existing target; it only fails if the target exists and isn't the staged file.
-- verify_all only reads.
-- unlink_staging skips a staging path that's already gone, and never removes the last copy of a file (st_nlink < 2).
+build_plan makes the plan, and the other functions carry it out. You can repeat each of them on a plan that is partly
+done. Save the plan first, because it can't be built again after files have left the staging folder.
 """
 
 import os
@@ -24,10 +14,8 @@ class MergeError(Exception):
 
 def build_plan(staging_dir, seed_dir, entries):
     """
-    entries: an iterable of (relative path, size, modification time) for the torrent's data files (the torrent's own
-    root folder already stripped). Returns a list of plan entries (dicts: path, size, mtime, staging, target, dev,
-    ino), one per file, by stat'ing each one in the staging folder now. Fails (MergeError) if a staging file is
-    missing, or its size or modification time don't match the torrent.
+    entries has (path, size, modification time) for every file in the torrent. Returns one dict per file, with the
+    device and inode of the staged file. Raises MergeError if a staged file is missing or different.
     """
     plan = []
     for rel_path, size, mtime in entries:
@@ -55,12 +43,7 @@ def build_plan(staging_dir, seed_dir, entries):
 
 
 def link_all(plan):
-    """
-    Hard-links every plan entry's staging file to its target, creating parent folders as needed. A target that
-    already exists must be the recorded (dev, ino) -- an earlier, interrupted run having already linked it -- or
-    this fails (MergeError): a real collision, which 01-find's merge_conflicts should have caught before this ever
-    ran, so finding one here means something changed SEED_DIR independently.
-    """
+    """Links each staged file to its target. An existing target must be the same file, from an earlier run."""
     for entry in plan:
         target = entry["target"]
         os.makedirs(os.path.dirname(target), exist_ok=True)
@@ -73,10 +56,7 @@ def link_all(plan):
 
 
 def verify_all(plan):
-    """
-    "<target>: <why>" for every plan entry whose target isn't the staged file (by (dev, ino)), or has the wrong size
-    or modification time; empty if every target checks out. Read-only.
-    """
+    """Returns a problem for each target that isn't the staged file, or has the wrong size or time."""
     problems = []
     for entry in plan:
         target = entry["target"]
@@ -96,10 +76,8 @@ def verify_all(plan):
 
 def unlink_staging(plan):
     """
-    Removes every plan entry's staging file, once its target is confirmed to be the very same file (same (dev, ino))
-    with at least one other link (st_nlink >= 2), so the last copy of a file is never removed. Skips a staging path
-    that's already gone (an earlier, interrupted run having already unlinked it). Fails (MergeError) if the target
-    isn't the staged file -- call verify_all first. Returns the staging paths actually removed.
+    Removes the staged files. It first checks that the target is the same file with a second link, so the last copy is
+    never removed. Returns the removed paths.
     """
     removed = []
     for entry in plan:
@@ -121,11 +99,7 @@ def unlink_staging(plan):
 
 
 def remove_empty_staging_dirs(staging_dir):
-    """
-    Removes every now-empty folder under staging_dir, deepest first, then staging_dir itself if it's empty too.
-    Checks each folder's actual listing rather than os.walk's dirnames/filenames, which os.walk captures before
-    recursing and doesn't update as a deeper folder is removed in the same pass.
-    """
+    """Removes the empty folders, deepest first. A folder that still has files stays."""
     for dirpath, _dirnames, _filenames in os.walk(staging_dir, topdown=False):
         if not os.listdir(dirpath):
             os.rmdir(dirpath)

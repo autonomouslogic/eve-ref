@@ -1,30 +1,9 @@
 #!/usr/bin/env python3
 """
-d00-preflight: a step of the EVE Ref Deep Archive purge, the deletion of archived data from data.everef.net
-(README "Purge"). Checks before anything else runs. Read-only, apart from PURGE_DIR (its completion file and logs).
+Step d00 of the purge: checks the setup before anything else runs.
 
-    d00-preflight.py
-
-Reports every problem, then aborts if any failed. On success it writes PURGE_DIR/d00-preflight.done, which d01-find
-needs. It can't run twice in the same PURGE_DIR: the directory must be empty (log/ aside).
-
-Checks:
-- the settings are there: PURGE_DIR, SEED_DIR, DATA_BUCKET, RCLONE_CONFIG_EVEREF_ACCOUNT, RCLONE_CONFIG_EVEREF_KEY,
-  QBITTORRENT_URL (environment or torrents.env, lib/workflow.py); PURGE_DIR is created if missing, and is separate
-  from SEED_DIR;
-- rclone, the libtorrent bindings and Docker (minisign verifies the torrents' signatures) are there;
-- SEED_DIR/.torrents/ holds signed torrents, and SEED_DIR matches them: every file on disk owned by exactly one
-  torrent, with the size and modification time it records (lib/seed_dir.py's quick_check). After the purge this tree
-  is the only copy of what was deleted;
-- qBittorrent seeds every one of them cleanly: 100%, 0 bytes downloaded, a seeding state;
-- the bucket is reachable, and every torrent is published: its .torrent on the site is the signed one in SEED_DIR,
-  and its .txt lists exactly its data files;
-
-Environment (or torrents.env, see lib/workflow.py):
-    PURGE_DIR, SEED_DIR, DATA_BUCKET, RCLONE_CONFIG_EVEREF_ACCOUNT, RCLONE_CONFIG_EVEREF_KEY,
-    QBITTORRENT_URL, QBITTORRENT_API_KEY, QBITTORRENT_SAVE_PATH
-
-Needs rclone, libtorrent 2.x and Docker.
+It checks the tools, SEED_DIR, qBittorrent and the published torrents. After the purge, SEED_DIR has the only copy of
+the deleted files. It reports every problem, then aborts. It writes only to PURGE_DIR.
 """
 
 import os
@@ -108,7 +87,7 @@ def main():
 
 
 def prepare_purge_dir():
-    """PURGE_DIR, created with its parents if missing."""
+    """Returns PURGE_DIR, and creates it if it's missing."""
     value = os.environ.get("PURGE_DIR", "").strip()
     if not value:
         fail("PURGE_DIR is not set (environment or torrents.env)")

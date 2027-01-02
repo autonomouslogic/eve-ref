@@ -1,8 +1,6 @@
-# EVE Ref Deep Archive: fixed tracker list (lib/trackers.py, NOTES.md "Trackers").
-# One tracker per line, picked by hand for longevity, not fetched or ranked from anywhere. The HTTP ones are for
-# clients on networks that block UDP. 00-preflight checks each is reachable (BEP 15 connect for UDP, BEP 3 announce
-# for HTTP). If one stops answering, remove or replace it by hand -- don't add a piracy-branded or short-lived
-# domain back.
+# The trackers for new torrents, one per line. They are picked by hand because they have been online for years (NOTES.md
+# "Trackers"). The HTTP ones are for networks that block UDP. If one stops working, replace or remove it. Don't add
+# short-lived or piracy domains.
 udp://tracker.opentrackr.org:1337/announce
 http://tracker.opentrackr.org:1337/announce
 http://open.tracker.cl:1337/announce

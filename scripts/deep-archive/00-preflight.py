@@ -1,40 +1,9 @@
 #!/usr/bin/env python3
 """
-preflight: a step of the EVE Ref Deep Archive workflow. Basic checks before a workflow starts.
+Step 00 of the torrent workflow: checks the setup before a workflow starts.
 
-DRAFT. Read-only, apart from SCRATCH_DIR (its completion file and logs).
-
-    00-preflight.py
-
-Runs every check and reports each failure, then aborts if any failed; a missing tool aborts straight after the tool
-checks, since the later checks need them. On success it writes
-SCRATCH_DIR/00-preflight.done, which 01-find needs. It can't run twice in the same SCRATCH_DIR: the scratch
-directory must be empty.
-
-Checks:
-- the settings are there: SCRATCH_DIR, SEED_DIR, DATA_BUCKET, RCLONE_CONFIG_EVEREF_ACCOUNT, RCLONE_CONFIG_EVEREF_KEY
-  (environment or torrents.env, see lib/workflow.py); settings the environment overrides are named (not a failure);
-- SCRATCH_DIR exists (created, with its parents, if missing) and SEED_DIR exists, and both are writable: SCRATCH_DIR
-  is all preflight writes to;
-- SCRATCH_DIR is empty (log/ aside): one workflow per scratch directory;
-- SEED_DIR has room for the largest possible torrent (MAX_BYTES);
-- SCRATCH_DIR and SEED_DIR are separate;
-- SEED_DIR/.staging/ is empty or doesn't exist: not an abandoned workflow's staged files, left outside any torrent in
-  the merged tree (NOTES.md "Merged seed directory"); SEED_DIR/.torrents/ not existing is a warning, in case SEED_DIR
-  is the wrong directory;
-- the merged tree matches its signed torrents: every file on disk owned by exactly one torrent, no collisions once
-  merged (lib/seed_dir.py's quick_check, check-seed-dir.py);
-- rclone is installed;
-- the data site's bucket is reachable (the site root's index.json), and deep-archive/ is listable; also picks the
-  next torrent ID (one past the highest published one, or 00 if there are none), for 01-find to use;
-- the other required tools: libtorrent 2.x, sha256sum (03-load uses it to verify the checksum file it just
-  wrote), Docker (04-sign-sha256 and 06-sign-torrent run minisign through it);
-- qBittorrent's Web API answers at QBITTORRENT_URL with QBITTORRENT_API_KEY, and runs libtorrent 2.x (a warning, not
-  a failure, if it's older than 2.0.15: NOTES.md "libtorrent" lists the fixes since);
-- at least MIN_WORKING_TRACKERS of the fixed trackers (lib/trackers.py's GOOD_TRACKERS) answer (BEP 15 connect for
-  UDP, BEP 3 announce for HTTP);
-- LOCAL_COPY_DIR, if set, is a readable folder laid out like the bucket (index.json at the top), apart from
-  SCRATCH_DIR and SEED_DIR.
+Reports every problem, then aborts. A missing tool aborts at once, because the later checks need the tools. It writes
+only to SCRATCH_DIR. It also picks the next torrent ID for 01-find.
 """
 
 import glob
@@ -81,7 +50,7 @@ STEP = "preflight"
 
 
 class Checks:
-    """Counts failed checks, so every problem is reported before aborting."""
+    """Counts failed checks, so that every problem is reported before the step aborts."""
 
     def __init__(self):
         self.failed = 0
@@ -95,7 +64,7 @@ def main():
     checks = Checks()
     env_file = load_env()
 
-    # The scratch directory must be empty, apart from the logs of earlier preflight attempts that failed.
+    # Earlier preflight runs that failed leave their logs here.
     scratch, scratch_created, scratch_problem = prepare_dir("SCRATCH_DIR")
     scratch_entries = sorted(e for e in os.listdir(scratch) if e != "log") if scratch else None
     if scratch:
@@ -145,7 +114,7 @@ def main():
     if checks.failed > failed_before_tools:
         fail("Required tools are missing, aborting before the remaining checks")
 
-    # qBittorrent first: it answers much faster than the tracker lists and the bucket.
+    # qBittorrent goes first because it answers fastest.
     section("qBittorrent")
     check_qbittorrent(checks, seed)
 
@@ -166,9 +135,8 @@ def main():
 
 def prepare_dir(name, create=True):
     """
-    (path, created, None) for the setting's directory, creating it and its parents if it doesn't exist and create is
-    set; or (None, False, problem) if it isn't set, doesn't exist (create not set), can't be created, isn't a
-    directory, or isn't writable.
+    Returns (path, created, None) for the directory in the setting, or (None, False, problem) if it can't be used. A
+    missing directory is created only if create is set.
     """
     value = os.environ.get(name)
     if not value:
@@ -191,7 +159,7 @@ def prepare_dir(name, create=True):
 
 
 def check_local_copy(checks, scratch, seed):
-    """LOCAL_COPY_DIR, if set: a folder laid out like the bucket (index.json at the top), apart from the other two."""
+    """LOCAL_COPY_DIR is optional. If set, it must be laid out like the bucket."""
     local = local_copy_dir()
     if local is None:
         print("LOCAL_COPY_DIR: not set, load downloads everything from the bucket")
@@ -214,10 +182,8 @@ def check_local_copy(checks, scratch, seed):
 
 def check_staging(checks, seed):
     """
-    SEED_DIR/.staging/ and SEED_DIR/.torrents/ (NOTES.md "Merged seed directory"), read-only: the later steps create
-    them. A missing .torrents/ warns, in case SEED_DIR is the wrong directory. If .staging/ exists it must be empty --
-    anything in it is an abandoned workflow's staged files, left outside any torrent in the merged tree, and must be
-    resolved by hand before a new one starts.
+    Files in .staging/ come from an abandoned workflow and must be resolved by hand. A missing .torrents/ is only a
+    warning, because SEED_DIR can be new or the wrong directory.
     """
     staging = os.path.join(seed, STAGING_DIR_NAME)
     torrents = os.path.join(seed, TORRENTS_DIR_NAME)
@@ -238,11 +204,7 @@ def check_staging(checks, seed):
 
 
 def check_seed_dir_inventory(checks, seed):
-    """
-    The merged tree against its signed torrents (lib/seed_dir.py's quick_check, NOTES.md "Merged seed directory"):
-    every file on disk owned by exactly one torrent, no collisions once merged. qBittorrent isn't checked here --
-    check_qbittorrent above already did, for this run's own torrent, and check-seed-dir.py covers the rest.
-    """
+    """Checks the files in SEED_DIR against the signed torrents (seed_dir.quick_check)."""
     torrents_dir = os.path.join(seed, TORRENTS_DIR_NAME)
     try:
         torrents, disk, problems = seed_dir.quick_check(seed, torrents_dir)
@@ -258,12 +220,7 @@ def check_seed_dir_inventory(checks, seed):
 
 
 def check_qbittorrent(checks, seed):
-    """
-    qBittorrent's Web API answers with the configured API key, and runs libtorrent 2.x (needed to seed v2, kept as a
-    requirement even though make-torrent now makes v1-only torrents: a v1+v2 torrent made by hand, or by an earlier
-    workflow, must still seed). A libtorrent older than MIN_LIBTORRENT_VERSION is a warning, not a failure: it seeds
-    fine, but misses fixes that matter to re-seeding and rechecking (NOTES.md "libtorrent").
-    """
+    """Checks that the Web API answers. An old libtorrent 2.x is only a warning, because it can still seed."""
     if not os.environ.get("QBITTORRENT_URL", "").strip():
         checks.fail("QBITTORRENT_URL is not set (environment or torrents.env)")
         return
@@ -291,7 +248,7 @@ def check_qbittorrent(checks, seed):
 
 
 def run_rclone(*args):
-    """(stdout, None) or (None, rclone's last error line)."""
+    """Returns (stdout, None), or (None, the last error line from rclone)."""
     try:
         result = subprocess.run(["rclone", *args], capture_output=True, text=True)
     except FileNotFoundError:
@@ -331,10 +288,7 @@ def check_tools(checks):
 
 
 def check_trackers(checks):
-    """
-    GOOD_TRACKERS (lib/trackers.py), the fixed list make-torrent uses, answer (BEP 15 connect for UDP, BEP 3 announce for HTTP(S)): at least
-    MIN_WORKING_TRACKERS of them, or this fails (the torrent would still be made with a mostly-dead tracker list).
-    """
+    """Fails if fewer than MIN_WORKING_TRACKERS of the fixed trackers answer."""
     results = check_tracker_connectivity(GOOD_TRACKERS)
     working = 0
     for url, reachable, reason in results:
@@ -356,8 +310,8 @@ def check_trackers(checks):
 
 def after_local_torrents(checks, seed, next_torrent_id):
     """
-    next_torrent_id, or the ID after the newest <ID>.torrent in SEED_DIR/.torrents/ if that's later: a torrent made
-    here but not published yet (or not for good) doesn't show in the bucket, and its ID must not be reused.
+    Returns next_torrent_id, or a later ID if SEED_DIR/.torrents/ has a newer torrent. A torrent that isn't published
+    yet isn't in the bucket, and its ID must not be used again.
     """
     torrents_dir = os.path.join(seed, TORRENTS_DIR_NAME)
     names = glob.glob(os.path.join(torrents_dir, "*.torrent"))
@@ -375,8 +329,7 @@ def after_local_torrents(checks, seed, next_torrent_id):
 
 
 def check_remote(checks):
-    """Also picks the next torrent ID (sequential, TORRENT_ID_RE): one past the highest published one, or 00 if
-    there are none. Returns it, or None if it couldn't be determined."""
+    """Checks the bucket. Returns the ID after the newest published torrent, or None if it can't be found."""
     settings = ("DATA_BUCKET", "RCLONE_CONFIG_EVEREF_ACCOUNT", "RCLONE_CONFIG_EVEREF_KEY")
     missing = [name for name in settings if not os.environ.get(name, "").strip()]
     if missing:

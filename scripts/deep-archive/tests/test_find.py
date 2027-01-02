@@ -1,9 +1,5 @@
 """
-Tests for 01-find.py's selection logic: how a file is dated (file_date, Obj), what is skipped (skip_reason), the
-history folder cross-check (history_folders), how published torrents and index.json files are handled (classify_all,
-folder_indexes), how the cutoff is chosen (choose_cutoff), and the merged SEED_DIR tree (existing_seed_paths).
-
-Run from scripts/deep-archive/: python3 -m unittest discover -s tests (or make test-deep-archive).
+Tests for 01-find.py.
 """
 
 import contextlib
@@ -33,7 +29,7 @@ def obj(path, size=100, modified=(2024, 6, 1), hour=12):
 
 
 def quietly(function, *args):
-    """Calls function, swallowing what it prints."""
+    """Calls function without showing its output."""
     with contextlib.redirect_stdout(io.StringIO()):
         return function(*args)
 
@@ -66,7 +62,7 @@ class FileDateTest(unittest.TestCase):
         self.assertEqual(self.file_date("x/plan-2030.json"), (self.MODIFIED, "modified"))
 
     def test_iso_date_beats_its_own_year(self):
-        # The year in "2020-03-01" also matches as a year, 2020-12-31; the full date is earlier.
+        # "2020" also counts as a year, 2020-12-31, but the full date is earlier.
         self.assertEqual(self.file_date("x/snapshot-2020-03-01.json"), (date(2020, 3, 1), "name date"))
 
     def test_tie_between_iso_date_and_year_goes_to_iso_date(self):
@@ -95,7 +91,7 @@ class FileDateTest(unittest.TestCase):
         self.assertEqual(self.file_date("x/snapshot-1999-01-01.json"), (self.MODIFIED, "modified"))
 
     def test_four_digit_id_dates_the_file_as_a_year(self):
-        # Known limitation (01-find.py, "Dates"): a 4-digit ID can't be told from a year.
+        # A known limitation (NOTES.md "Known limitations").
         self.assertEqual(self.file_date("x/type-2010.json"), (date(2010, 12, 31), "name year"))
 
     def test_longer_numbers_are_not_years(self):
@@ -109,7 +105,7 @@ class FileDateTest(unittest.TestCase):
         self.assertEqual(self.file_date("x/snapshot-20230101.json"), (self.MODIFIED, "modified"))
 
     def test_iso_date_followed_by_a_digit_is_not_a_date(self):
-        # "2023-01-012": no date; "2023" is still a year.
+        # "2023-01-012" isn't a date, but "2023" is a year.
         self.assertEqual(self.file_date("x/snapshot-2023-01-012.json"), (date(2023, 12, 31), "name year"))
 
     def test_year_between_letters(self):
@@ -201,9 +197,6 @@ class TorrentIdTest(unittest.TestCase):
 
 
 class LoadPublishedListsTest(unittest.TestCase):
-    """published maps path -> torrent ID, from each torrent's published .txt file list. No README is read: 01-find
-    never needs an earlier torrent's cutoff back (it picks its own fresh from this run's candidates)."""
-
     def load(self, listing, texts):
         with mock.patch.object(find, "rclone", side_effect=lambda *args: texts[args[-1]]):
             return quietly(find.load_published_lists, "remote", listing)
@@ -227,8 +220,6 @@ class LoadPublishedListsTest(unittest.TestCase):
 
 
 class LoadLocalTorrentsTest(unittest.TestCase):
-    """load_local_torrents maps path -> torrent ID from the <ID>.torrent files in SEED_DIR/.torrents/."""
-
     def load(self, entries):
         with tempfile.TemporaryDirectory() as torrents_dir:
             for name in entries:
@@ -299,15 +290,14 @@ class ClassifyAllTest(unittest.TestCase):
         self.assertEqual(scan.empty, ["d/a.json"])
 
     def test_published_path_still_on_site_is_skipped(self):
-        # Data stays on the site until much later: a path an earlier torrent holds is never a candidate again.
+        # Archived files stay on the site until a purge.
         torrent_id = "everef-eve-online-deep-archive-00"
         scan = self.classify([obj("d/a.json", size=7)], {"d/a.json": torrent_id})
         self.assertEqual(scan.candidates, [])
         self.assertEqual(scan.already_archived, [f"d/a.json ({torrent_id})"])
 
     def test_published_index_json_is_not_an_error(self):
-        # DataIndex rewrites index.json every run, so the same folder's index.json legitimately recurs across
-        # several torrents' file lists as it's archived in parts: not a bug.
+        # Several torrents can have files from the same folder, so its index.json is never "already archived".
         torrent_id = "everef-eve-online-deep-archive-00"
         taken = {"d/index.json": torrent_id}
         scan = self.classify([obj("d/index.json"), obj("d/a.json")], taken)
@@ -367,8 +357,7 @@ class MinBytesReachedTest(unittest.TestCase):
         self.assertFalse(self.reached(500, "age"))
 
     def test_the_torrent_size_limit_is_exempt(self):
-        # A lot of small files can hit MAX_TORRENT_BYTES well under MIN_BYTES: that's the size limit working as
-        # intended, not a sign there isn't enough data yet.
+        # Many small files reach the .torrent limit before MIN_BYTES.
         self.assertTrue(self.reached(500, "torrent"))
 
 
@@ -481,8 +470,6 @@ class ChooseCutoffTest(unittest.TestCase):
 
 
 class ExistingSeedPathsTest(unittest.TestCase):
-    """existing_seed_paths: every data path already under SEED_DIR, for the merge check against a new selection."""
-
     def write(self, root, rel):
         path = os.path.join(root, *rel.split("/"))
         os.makedirs(os.path.dirname(path), exist_ok=True)
