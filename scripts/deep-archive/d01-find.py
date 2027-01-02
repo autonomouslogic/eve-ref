@@ -48,6 +48,7 @@ from purge import (  # noqa: E402
     PurgeWorkflow,
     describe,
     keep_from_year,
+    list_site,
     load_state,
     plan_purge,
     total_bytes,
@@ -80,9 +81,10 @@ def main():
     print(f"Never purged: {', '.join(NEVER_PURGE)}")
 
     state = load_state(workflow, remote)
+    site = list_site(remote)
 
     section("Plan")
-    plan = plan_purge(state.archived, state.site, workflow.seed_dir, first_kept_year)
+    plan = plan_purge(state.archived, site, workflow.seed_dir, first_kept_year)
     no_copy = plan.stays.pop(NO_SEED_COPY, [])
     if no_copy:
         error(f"{fmt_count(len(no_copy))} old files have no matching copy in SEED_DIR, e.g.")
@@ -94,7 +96,7 @@ def main():
     newest = max(r["date"] for r in plan.delete)
     if int(newest[:4]) >= first_kept_year:
         fail(f"Bug: a file dated {newest} is on the delete list")
-    summary = build_summary(plan, state, today, first_kept_year)
+    summary = build_summary(plan, state, site, today)
     report = render_report(summary)
     print(report, end="")
 
@@ -109,7 +111,7 @@ def main():
     write_text(os.path.join(tmp_dir, "summary.json"), json.dumps(summary, indent=2, sort_keys=True) + "\n")
     write_text(os.path.join(tmp_dir, "report.txt"), report)
     with gzip.open(os.path.join(tmp_dir, "listing.jsonl.gz"), "wt", encoding="utf-8") as f:
-        for path, (size, mtime) in sorted(state.site.items()):
+        for path, (size, mtime) in sorted(site.items()):
             f.write(json.dumps({"path": path, "size": size, "last_modified": iso(mtime)}) + "\n")
     if os.path.exists(find_dir):
         print(f"Replacing incomplete output in {find_dir}")
@@ -130,7 +132,8 @@ def main():
     ok(f"Find OK: {describe(plan.delete)} to delete")
 
 
-def build_summary(plan, state, today, first_kept_year):
+def build_summary(plan, state, site, today):
+    first_kept_year = keep_from_year(today)
     datasets = defaultdict(lambda: [0, 0])
     for record in plan.delete:
         key = f"{classify_path(record['path'])[1] or '(root)'}, dated {record['date'][:4]}"
@@ -148,7 +151,7 @@ def build_summary(plan, state, today, first_kept_year):
         "first_kept_year": first_kept_year,
         "torrents": sorted(state.torrents),
         "archived_files": len(state.archived),
-        "site_files": len(state.site),
+        "site_files": len(site),
         "gone": len(plan.gone),
         "delete": {
             "files": len(plan.delete),

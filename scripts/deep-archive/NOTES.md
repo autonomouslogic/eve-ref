@@ -436,8 +436,8 @@ torrents take any data at least `MIN_AGE_DAYS` old, recent data included.
   ("Stale index files") are never removed by the scripts: `d03-delete` lists the folders left holding only index
   files, and a `DataIndex` run is the manual step after it. The old `13-delete` deleted them itself.
 - **Nothing relies on the torrent workflow's `SCRATCH_DIR`**, which is wiped after every torrent. What the purge
-  reads is `SEED_DIR` (the signed torrents in `.torrents/`, the merged tree), the site (a fresh listing and
-  `deep-archive/`), and its own `PURGE_DIR`.
+  reads is `SEED_DIR` (the signed torrents in `.torrents/`, the merged tree), the site (`d01-find`'s full listing, and
+  fresh listings of the folders the list is in in `d03-delete`), `deep-archive/`, and its own `PURGE_DIR`.
 - **Nothing is trusted from an earlier step.** `d01` writes the list, and `d03` checks every path in it again against
   fresh data. A path blocked at that point fails the step instead of being dropped, except one already gone from the
   site (an earlier run that stopped part way): a list that no longer matches the data is stale or wrong, and the answer
@@ -504,7 +504,9 @@ Must be deployed before the first `fuzzwork/` delete.
 - One key means any step could write. Only `09-publish` (to `deep-archive/`) and `d03-delete` (an explicit list) do.
 - HTTPS against data.everef.net is only used to check what the site serves (`09-publish`).
 - Cost: a full listing is one class C transaction per 1,000 files, about 1,000 for the site's million files, and takes
-  minutes. Loading a torrent is up to 1 TiB of B2 egress (free to Cloudflare, an allowance direct).
+  minutes. Only `d01-find` makes one. `d03-delete` lists just the folders its list is in, before and after the delete,
+  so its final check covers those folders only: a file elsewhere on the site that vanishes isn't caught there.
+  Loading a torrent is up to 1 TiB of B2 egress (free to Cloudflare, an allowance direct).
 
 ## Durability
 

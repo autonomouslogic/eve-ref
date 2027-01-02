@@ -9,6 +9,7 @@ Run from scripts/deep-archive/: python3 -m unittest discover -s tests (or make t
 
 import contextlib
 import datetime
+import gzip
 import importlib.util
 import io
 import json
@@ -17,6 +18,7 @@ import re
 import shutil
 import sys
 import tempfile
+import types
 import unittest
 from unittest.mock import patch
 
@@ -33,7 +35,7 @@ from purge import (  # noqa: E402
     RECENT,
     blockers,
 )
-from workflow import iso  # noqa: E402
+from workflow import data_remote, iso  # noqa: E402
 
 
 def load_script(name, file):
@@ -463,6 +465,8 @@ class RunTest(Fixture):
             "TORRENTS_ENV": os.path.join(self.temp.name, "none"),
         }
         self.deleted = []
+        self.listings = []
+        self.vanish_on_delete = set()
         self.dry_run_extra = []
         self.dry_run_code = 0
         self.delete_fails_for = set()
@@ -477,7 +481,6 @@ class RunTest(Fixture):
             patch.object(purge, "lsjson", self._lsjson),
             patch.object(purge.subprocess, "run", self._dry_run),
             patch.object(purge, "rclone_run", self._rclone_run),
-            patch.object(delete, "lsjson", self._lsjson),
             patch.object(delete, "check_qbittorrent", lambda *a: self.qbittorrent_problems),
         ):
             p.start()
@@ -487,8 +490,15 @@ class RunTest(Fixture):
         return {ID: {"files": {}, "v1_hash": "0" * 40}}, {}, []
 
     def _lsjson(self, remote, recursive=False):
+        folder = remote[len(data_remote()) :].strip("/")
+        self.listings.append((folder, recursive))
+        prefix = f"{folder}/" if folder else ""
         for path, (size, mtime) in sorted(self.site.items()):
-            yield path, size, mtime
+            if not path.startswith(prefix):
+                continue
+            rest = path[len(prefix) :]
+            if recursive or "/" not in rest:
+                yield rest, size, mtime
 
     def _listed(self, args):
         return purge.read_path_list(args[args.index("--files-from-raw") + 1])
@@ -507,6 +517,8 @@ class RunTest(Fixture):
             if path not in self.delete_fails_for:
                 self.deleted.append(path)
                 del self.site[path]
+        for path in self.vanish_on_delete:
+            self.site.pop(path, None)
         return 1 if self.delete_fails_for else 0
 
     def run_step(self, module):
@@ -667,6 +679,70 @@ class RunTest(Fixture):
         self.assertEqual(self.deleted, [OLD_FILE_2, OLD_FILE])
         self.assertEqual(workflow.read_done("delete")["summary"]["deleted_files"], 2)
         self.assertEqual(len(self.read("deleted.jsonl").splitlines()), 2)
+
+    def test_only_find_lists_the_whole_site(self):
+        self.run_find()
+        self.assertIn(("", True), self.listings)
+        self.listings.clear()
+        self.fake_today(delete)
+        self.run_step(delete)
+        self.assertEqual(
+            set(self.listings), {("market-orders/history/2023", True), ("public-contracts/history/2023", True)}
+        )
+
+    def test_an_unlisted_file_vanishing_from_a_listed_folder_fails(self):
+        workflow = self.run_find()
+        unlisted = "market-orders/history/2023/2023-05-01/unlisted.csv"
+        self.site[unlisted] = (5, OLD)
+        self.vanish_on_delete = {unlisted}
+        self.fake_today(delete)
+        with self.assertRaises(SystemExit):
+            self.run_step(delete)
+        self.assertIsNone(workflow.read_done("delete"))
+
+
+class ListingScopesTest(unittest.TestCase):
+    def test_a_year_folder_is_listed_recursively(self):
+        self.assertEqual(
+            purge.listing_scopes(["market-orders/history/2023/2023-05-01/x.csv.bz2"]),
+            [("market-orders/history/2023", True)],
+        )
+
+    def test_a_path_without_a_year_folder_lists_its_parent_alone(self):
+        self.assertEqual(
+            purge.listing_scopes(["system-jumps/history/rollup.csv.bz2"]), [("system-jumps/history", False)]
+        )
+
+    def test_each_folder_once(self):
+        self.assertEqual(
+            purge.listing_scopes(["a/2023/x/1.json", "a/2023/2023-01-01/2.json", "a/2023/z.json"]),
+            [("a/2023", True)],
+        )
+
+    def test_a_year_folder_and_its_parent_are_both_listed(self):
+        self.assertEqual(
+            purge.listing_scopes(["b/backfills/x.json", "b/backfills/2020/y.json"]),
+            [("b/backfills", False), ("b/backfills/2020", True)],
+        )
+
+    def test_in_scopes(self):
+        scopes = [("a/2023", True), ("b/backfills", False)]
+        self.assertTrue(purge.in_scopes("a/2023/x/y.json", scopes))
+        self.assertTrue(purge.in_scopes("b/backfills/x.json", scopes))
+        self.assertFalse(purge.in_scopes("b/backfills/2020/y.json", scopes))
+        self.assertFalse(purge.in_scopes("a/2024/y.json", scopes))
+
+
+class AfterDeleteTest(unittest.TestCase):
+    def test_the_site_outside_the_scopes_comes_from_the_snapshot(self):
+        with tempfile.TemporaryDirectory() as temp:
+            os.makedirs(os.path.join(temp, "find"))
+            with gzip.open(os.path.join(temp, "find", "listing.jsonl.gz"), "wt", encoding="utf-8") as f:
+                for path in ["a/2020/x.json", "a/2020/index.json", "a/index.json", "a/sub/y.json", "a/sub/index.json"]:
+                    f.write(json.dumps({"path": path, "size": 1, "last_modified": iso(OLD)}) + "\n")
+            workflow = types.SimpleNamespace(purge_dir=temp)
+            paths = delete.site_after_delete(workflow, [("a/2020", True)], ["a/2020/index.json"])
+        self.assertEqual(purge.index_only_folders(paths, ["a/2020/x.json"]), ["a/2020"])
 
 
 class CheckSiteTest(unittest.TestCase):

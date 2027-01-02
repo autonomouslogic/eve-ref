@@ -177,7 +177,7 @@ own steps, numbered with a `d`, and its own work folder, `$PURGE_DIR`. The same 
 B2's undo window is about 2 days (NOTES.md "Deletion"): the checks are what stands between a bug and lost data.
 
 Only files in a signed torrent are ever deleted, and every script re-derives what may go from fresh data
-(the torrents, a new listing of the site, `$SEED_DIR`) rather than trusting what an earlier one wrote. A file is
+(the torrents, fresh listings of the site, `$SEED_DIR`) rather than trusting what an earlier one wrote. A file is
 deleted only if all of these hold (`lib/purge.py`, `blockers`):
 - it's a data file of a signed torrent in `$SEED_DIR/.torrents/`: never a root file, an `index.json`/`index.html`
   or anything under `deep-archive/`, and in exactly one torrent;
@@ -233,13 +233,13 @@ that fails stops it with nothing deleted:
 - The list was made under this year's rule, and every line is a data file's path.
 - Every torrent's signature is valid, `$SEED_DIR` matches the torrents, the published torrents are the signed ones, and
   qBittorrent seeds every one cleanly.
-- Every path on the list passes the rules above, against a fresh listing of the site. One blocked path stops the step.
-  Paths already gone are skipped.
+- Every path on the list passes the rules above, against a fresh listing of the folders the list is in. One blocked
+  path stops the step. Paths already gone are skipped.
 - rclone's dry run would delete exactly the list: none missing, nothing else.
 
 Then it deletes with `rclone delete --files-from-raw`, an explicit list, never a prefix or a pattern, with
-`--max-delete` set to its length so rclone itself refuses to delete more. Then it lists the site once more: every path
-on the list must be gone and every other file that was there must still be. Writes `deleted.jsonl`.
+`--max-delete` set to its length so rclone itself refuses to delete more. Then it lists those folders once more: every
+path on the list must be gone and every other file that was in them must still be. Writes `deleted.jsonl`.
 
 Running it again after a failure finishes the job: files already gone are skipped.
 - Folders left holding nothing but index files are listed in `index-only-folders.txt` and as warnings. They're not

@@ -10,15 +10,18 @@ nothing deleted. Needs d01-find's completion file, and refuses to run twice once
 fails part way through deleting, running it again finishes the job: files already gone are skipped.
 
 1. Checks the list: made under this year's rule, and every line the path of a data file.
-2. Reads everything again (lib/purge.py, load_state): the torrents and their signatures, SEED_DIR against them, the
-   published torrents, and a listing of the whole site. qBittorrent must be seeding every torrent cleanly.
-3. Verifies every path on the list by the same rules as d01-find: one that is blocked now fails the step.
+2. Reads everything again (lib/purge.py, load_state): the torrents and their signatures, SEED_DIR against them, and the
+   published torrents. qBittorrent must be seeding every torrent cleanly.
+3. Lists afresh only the folders the list is in (listing_scopes): a year folder, recursively, or a folder without a
+   year folder, not recursively. Verifies every path on the list by the same rules as d01-find: one that is blocked
+   now fails the step.
 4. Runs rclone's dry run of the list, which must match it exactly, then deletes the same list with
    `rclone delete --files-from-raw` -- never a prefix or a pattern -- and --max-delete set to its length. B2
    soft-deletes (hard_delete is fixed to false, lib/workflow.py), but treat this as permanent (NOTES.md "Deletion").
-5. Lists the site again: every path on the list must be gone, and every other file that was on the site must still be.
-   Folders the delete left holding only index.html/index.json are listed in index-only-folders.txt: they aren't
-   deleted (only files in a torrent ever are), DataIndex has to be run for them (README "Purge").
+5. Lists those folders again: every path on the list must be gone, and every other file that was in them must still
+   be. Folders the delete left holding only index.html/index.json are listed in index-only-folders.txt: they aren't
+   deleted (only files in a torrent ever are), DataIndex has to be run for them (README "Purge"). That check reads
+   the rest of the site from d01-find's listing (find/listing.jsonl.gz).
 
 Writes, in PURGE_DIR:
 
@@ -49,9 +52,13 @@ from purge import (  # noqa: E402
     delete_record,
     describe,
     fail_on,
+    in_scopes,
     index_only_folders,
     keep_from_year,
+    list_scopes,
+    listing_scopes,
     load_state,
+    read_listing,
     read_path_list,
     total_bytes,
     verify_list,
@@ -62,7 +69,6 @@ from workflow import (  # noqa: E402
     fail,
     fmt_count,
     fmt_duration,
-    lsjson,
     ok,
     section,
     site_path_problem,
@@ -85,17 +91,20 @@ def main():
     section("qBittorrent")
     fail_on(check_qbittorrent(workflow.seed_dir, state.torrents), "qBittorrent isn't seeding every torrent cleanly")
 
+    scopes = listing_scopes(listed)
     section("Verifying the list")
-    records, gone = verify_list(listed, state.archived, state.site, workflow.seed_dir, keep_from_year(today))
+    before = list_scopes(remote, scopes)
+    print(f"Listed the folders of the list afresh: {fmt_count(len(before))} files")
+    records, gone = verify_list(listed, state.archived, before, workflow.seed_dir, keep_from_year(today))
     report_gone(gone)
     print(f"To delete: {describe(records)}, each in a torrent, unchanged, old enough and in SEED_DIR")
     if records:
         delete_files(remote, [r["path"] for r in records])
 
     section("Checking the site")
-    after = {path for path, _size, _mtime in lsjson(remote, recursive=True)}
-    check_site(set(listed), set(state.site), after)
-    stale = report_index_only_folders(workflow, after, listed)
+    after = list_scopes(remote, scopes)
+    check_site(set(listed), set(before), set(after))
+    stale = report_index_only_folders(workflow, site_after_delete(workflow, scopes, after), listed)
 
     deleted = [delete_record(path, state.archived[path]) for path in listed]
     write_text(os.path.join(workflow.purge_dir, "deleted.jsonl"), "".join(json.dumps(r) + "\n" for r in deleted))
@@ -118,6 +127,15 @@ def read_reviewed_list(workflow):
         fail("The list is empty: nothing to delete")
     print(f"{fmt_count(len(listed))} paths in {list_path}")
     return listed
+
+
+def site_after_delete(workflow, scopes, after):
+    """
+    The site's paths now, for the index-only check: the listing d01-find made outside the scopes (a folder above
+    them can hold files only there), and the fresh listing inside them.
+    """
+    snapshot = read_listing(os.path.join(workflow.purge_dir, "find", "listing.jsonl.gz"))
+    return [path for path in snapshot if not in_scopes(path, scopes)] + list(after)
 
 
 def report_gone(gone):

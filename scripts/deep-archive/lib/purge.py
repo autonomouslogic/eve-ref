@@ -19,6 +19,7 @@ refuses to rerun, or to start before the previous scripted step completed.
 
 import contextlib
 import datetime
+import gzip
 import json
 import os
 import stat
@@ -32,6 +33,7 @@ from qbittorrent import Client, QbittorrentError
 from workflow import (
     DEEP_ARCHIVE_DIR,
     TORRENTS_DIR_NAME,
+    YEAR_DIR_RE,
     error,
     fail,
     fmt_bytes,
@@ -378,14 +380,15 @@ def check_qbittorrent(seed, torrents):
     return problems
 
 
-State = namedtuple("State", "torrents archived site")
+State = namedtuple("State", "torrents archived")
 
 
 def load_state(workflow, remote):
     """
     Everything a purge decision rests on, read fresh: the signed torrents (signatures verified), the data files they
-    hold (archived_data_files), SEED_DIR's tree against them (seed_dir.quick_check), the published torrents against
-    them (check_published), and a listing of the whole site. Fails on any problem, listing them.
+    hold (archived_data_files), SEED_DIR's tree against them (seed_dir.quick_check), and the published torrents
+    against them (check_published). Fails on any problem, listing them. The site is listed by the caller: the whole
+    of it (list_site) or only the folders a list is in (list_scopes).
     """
     section("Torrents")
     torrents_dir = workflow.torrents_dir()
@@ -406,13 +409,58 @@ def load_state(workflow, remote):
         "The published torrents aren't the ones in SEED_DIR",
     )
     print(f"All {len(torrents)} published .torrent and .txt files match")
+    return State(torrents, archived)
 
+
+def list_site(remote):
+    """{site path: (size, mtime)} for the whole site. A full listing takes minutes: only d01-find makes one."""
     section("Site listing")
     site = {}
     for path, size, mtime in lsjson(remote, recursive=True):
         site[path] = (size, mtime)
     print(f"{fmt_count(len(site))} files on the site right now")
-    return State(torrents, archived, site)
+    return site
+
+
+def year_scope(path):
+    """
+    (folder, recursive) to list for a site path: its year folder (YEAR_DIR_RE), recursively, as the year's files are
+    all under it. Without a year folder, the parent folder alone: its subfolders hold files that are never archived.
+    """
+    parts = path.split("/")[:-1]
+    for i, part in enumerate(parts):
+        if YEAR_DIR_RE.match(part):
+            return "/".join(parts[: i + 1]), True
+    return "/".join(parts), False
+
+
+def listing_scopes(paths):
+    """
+    The (folder, recursive) scopes holding these paths, sorted, each once. No scope lies inside another: a year folder
+    has no earlier year folder in its path, and a folder without a year folder has none in its path either.
+    """
+    return sorted({year_scope(p) for p in paths})
+
+
+def in_scopes(path, scopes):
+    """Whether a site path is one a listing of these scopes would return."""
+    parent = path.rsplit("/", 1)[0]
+    return any(parent == folder or (recursive and path.startswith(folder + "/")) for folder, recursive in scopes)
+
+
+def list_scopes(remote, scopes):
+    """{site path: (size, mtime)} for the files in each scope, listed now."""
+    site = {}
+    for folder, recursive in scopes:
+        for path, size, mtime in lsjson(join(remote, folder), recursive=recursive):
+            site[f"{folder}/{path}"] = (size, mtime)
+    return site
+
+
+def read_listing(path):
+    """The site paths in find/listing.jsonl.gz, the whole site as d01-find listed it."""
+    with gzip.open(path, "rt", encoding="utf-8") as f:
+        return [json.loads(line)["path"] for line in f]
 
 
 def fail_on(problems, message):
