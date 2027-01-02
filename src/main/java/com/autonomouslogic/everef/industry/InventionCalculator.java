@@ -93,6 +93,9 @@ public class InventionCalculator {
 		if (manufacturing.getProducts() == null || manufacturing.getProducts().isEmpty()) {
 			return null;
 		}
+		if (invention.getProducts().get(productType.getTypeId()).getProbability() == null) {
+			return null;
+		}
 		var time = inventionTime(invention);
 		var eiv = industryMath.eiv(manufacturing, runs);
 		var jcb = industryMath.jobCostBase(eiv);

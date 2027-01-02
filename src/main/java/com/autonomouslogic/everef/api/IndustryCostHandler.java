@@ -205,6 +205,8 @@ public class IndustryCostHandler implements HttpService, Handler {
 		if (input.getSystemId() != null && input.getSecurity() != null) {
 			throw new ClientException("System ID and security cannot be provided at the same time");
 		}
+		validateRange(input.getMe(), 0, 10, "ME");
+		validateRange(input.getTe(), 0, 20, "TE");
 		//		if ((input.getSystemId() == null) == (input.getSystemCostIndex() == null)) {
 		//			throw new ClientException("Exactly one of system ID and system cost index must be provided");
 		//		}
@@ -228,6 +230,12 @@ public class IndustryCostHandler implements HttpService, Handler {
 		//		validateSkill(input.getIndustrySkills().getMetallurgy(), "Metallurgy");
 		//		validateSkill(input.getIndustrySkills().getDatacore1(), "Datacore #1");
 		//		validateSkill(input.getIndustrySkills().getDatacore2(), "Datacore #2");
+	}
+
+	private static void validateRange(Integer value, int min, int max, String name) {
+		if (value != null && (value < min || value > max)) {
+			throw new ClientException(String.format("%s must be between %d and %d", name, min, max));
+		}
 	}
 
 	private void validateSkill(int level, String name) {

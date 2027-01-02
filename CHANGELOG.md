@@ -1,5 +1,27 @@
 EVE Ref Changelog
 
+## <small>2.83.13 (2027-01-01)</small>
+
+* chore: Group Flyway Gradle plugin with Flyway monorepo (#1191) ([69d8402](https://github.com/autonomouslogic/eve-ref/commit/69d8402)), closes [#1191](https://github.com/autonomouslogic/eve-ref/issues/1191)
+* chore: Sync shared AGENTS.md (#1178) ([2b087e7](https://github.com/autonomouslogic/eve-ref/commit/2b087e7)), closes [#1178](https://github.com/autonomouslogic/eve-ref/issues/1178)
+* chore(deps): update dependency java-jdk to v25.0.5+100000002.0.lts (#1168) ([f350501](https://github.com/autonomouslogic/eve-ref/commit/f350501)), closes [#1168](https://github.com/autonomouslogic/eve-ref/issues/1168)
+* fix: Apply spotless formatting to Java sources (#1176) ([500385a](https://github.com/autonomouslogic/eve-ref/commit/500385a)), closes [#1176](https://github.com/autonomouslogic/eve-ref/issues/1176)
+* fix: Fetch dynamic items relisted on a new public contract (#1183) ([b2abd1a](https://github.com/autonomouslogic/eve-ref/commit/b2abd1a)), closes [#1183](https://github.com/autonomouslogic/eve-ref/issues/1183)
+* fix: Public contracts dynamic items should not fetch dogma for mutaplasmid blueprints (#1184) ([ee86587](https://github.com/autonomouslogic/eve-ref/commit/ee86587)), closes [#1184](https://github.com/autonomouslogic/eve-ref/issues/1184)
+* fix(deps): Sync ui package-lock.json with npm install (#1177) ([c8a7f81](https://github.com/autonomouslogic/eve-ref/commit/c8a7f81)), closes [#1177](https://github.com/autonomouslogic/eve-ref/issues/1177)
+* fix(deps): update all non-major dependencies (#1170) ([960e732](https://github.com/autonomouslogic/eve-ref/commit/960e732)), closes [#1170](https://github.com/autonomouslogic/eve-ref/issues/1170)
+* fix(ui): Convert inverse dogma unit values through tested function (#1179) ([92ae903](https://github.com/autonomouslogic/eve-ref/commit/92ae903)), closes [#1179](https://github.com/autonomouslogic/eve-ref/issues/1179)
+* fix(ui): Disable Friday giveaway MOTD banner (#1175) ([d60ab61](https://github.com/autonomouslogic/eve-ref/commit/d60ab61)), closes [#1175](https://github.com/autonomouslogic/eve-ref/issues/1175)
+* fix(ui): Fix dogma attribute names, m2 unit and long distances (#1188) ([290064a](https://github.com/autonomouslogic/eve-ref/commit/290064a)), closes [#1188](https://github.com/autonomouslogic/eve-ref/issues/1188)
+* fix(ui): Link to CCP's official SDE instead of sde.jita.space (#1174) ([bb21d09](https://github.com/autonomouslogic/eve-ref/commit/bb21d09)), closes [#1174](https://github.com/autonomouslogic/eve-ref/issues/1174)
+* fix(ui): Load dogma icons from icons.jita.space (#1173) ([c68a4fe](https://github.com/autonomouslogic/eve-ref/commit/c68a4fe)), closes [#1173](https://github.com/autonomouslogic/eve-ref/issues/1173)
+* fix(ui): Stop rounding fractional values in default dogma units (#1187) ([38d1695](https://github.com/autonomouslogic/eve-ref/commit/38d1695)), closes [#1187](https://github.com/autonomouslogic/eve-ref/issues/1187)
+* feat(ui): Display modifier, bonus, slot and sex dogma units (#1185) ([d28d7f7](https://github.com/autonomouslogic/eve-ref/commit/d28d7f7)), closes [#1185](https://github.com/autonomouslogic/eve-ref/issues/1185)
+* feat(ui): Link dogma attributes that hold type, group and meta group IDs (#1186) ([353ba66](https://github.com/autonomouslogic/eve-ref/commit/353ba66)), closes [#1186](https://github.com/autonomouslogic/eve-ref/issues/1186)
+* feat(ui): Ship dogma columns for NPC ship groups (#1180) ([b289571](https://github.com/autonomouslogic/eve-ref/commit/b289571)), closes [#1180](https://github.com/autonomouslogic/eve-ref/issues/1180)
+* test: Expect group 4820 fetch in relisted dynamic items test (#1189) ([73acaee](https://github.com/autonomouslogic/eve-ref/commit/73acaee)), closes [#1189](https://github.com/autonomouslogic/eve-ref/issues/1189)
+* test: Updated test resources ([5072ec7](https://github.com/autonomouslogic/eve-ref/commit/5072ec7))
+
 ## <small>2.83.12 (2026-11-22)</small>
 
 * fix(deps): Eclipse Temurin Java 25.0.5.1_2 ([29a23aa](https://github.com/autonomouslogic/eve-ref/commit/29a23aa))

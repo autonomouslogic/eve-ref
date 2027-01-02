@@ -23,6 +23,8 @@ import com.autonomouslogic.everef.openapi.api.api.IndustryApi;
 import com.autonomouslogic.everef.openapi.api.invoker.ApiClient;
 import com.autonomouslogic.everef.openapi.api.invoker.ApiException;
 import com.autonomouslogic.everef.openapi.esi.model.GetMarketsPrices200Ok;
+import com.autonomouslogic.everef.refdata.Blueprint;
+import com.autonomouslogic.everef.refdata.BlueprintMaterial;
 import com.autonomouslogic.everef.service.EsiMarketPriceService;
 import com.autonomouslogic.everef.service.RefDataService;
 import com.autonomouslogic.everef.service.SystemCostIndexService;
@@ -34,7 +36,6 @@ import com.google.common.base.CaseFormat;
 import io.sentry.Hint;
 import io.sentry.Sentry;
 import io.sentry.SentryEvent;
-import io.sentry.SentryLevel;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileNotFoundException;
@@ -71,6 +72,7 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.junitpioneer.jupiter.SetEnvironmentVariable;
@@ -261,6 +263,31 @@ public class IndustryCostHandlerTest {
 		assertNull(output.getInput().getRigId());
 	}
 
+	@ParameterizedTest
+	@CsvSource({"me,-1", "me,11", "te,-1", "te,21"})
+	@SneakyThrows
+	void shouldReturn400ForOutOfRangeEfficiencies(String name, String value) {
+		setupBasicPrices();
+		var res = sendIndustryCostQuery(name + "=" + value);
+		assertEquals(400, res.statusCode(), res.body());
+		assertNull(sentryEvent.get());
+	}
+
+	@ParameterizedTest
+	@CsvSource({"me,0", "me,10", "te,0", "te,20"})
+	@SneakyThrows
+	void shouldAcceptEfficienciesAtLimits(String name, String value) {
+		setupBasicPrices();
+		var res = sendIndustryCostQuery(name + "=" + value);
+		assertEquals(200, res.statusCode(), res.body());
+	}
+
+	@SneakyThrows
+	private HttpResponse<String> sendIndustryCostQuery(String extraQuery) {
+		var uri = URI.create("http://localhost:" + API_TEST_PORT + "/v1/industry/cost?product_id=645&" + extraQuery);
+		return httpClient.send(HttpRequest.newBuilder().GET().uri(uri).build(), HttpResponse.BodyHandlers.ofString());
+	}
+
 	@Test
 	@SneakyThrows
 	void shouldDefaultEfficienciesForT1Products() {
@@ -389,8 +416,7 @@ public class IndustryCostHandlerTest {
 		var input = IndustryCostInput.builder().productId(645L).build();
 		var cost = industryApi.industryCost(input);
 		assertEquals(BigDecimal.ZERO, cost.getManufacturing().get("645").getEstimatedItemValue());
-		assertNotNull(sentryEvent.get());
-		assertEquals(SentryLevel.WARNING, sentryEvent.get().getLevel());
+		assertNull(sentryEvent.get());
 	}
 
 	@Test
@@ -541,6 +567,25 @@ public class IndustryCostHandlerTest {
 
 	@Test
 	@SneakyThrows
+	void shouldSkipInventionWhenProductProbabilityIsMissing() {
+		setupBasicPrices();
+		removeInventionProbability(37315L, 37316L);
+		var input = IndustryCostInput.builder().productId(37316L).build();
+		var cost = industryApi.industryCost(input);
+		assertEquals(Map.of(), cost.getInvention());
+		assertNull(sentryEvent.get());
+	}
+
+	@Test
+	@SneakyThrows
+	void shouldKeepReferenceDataUsableAfterUpdate() {
+		var held = refDataService.getLoadedRefData();
+		refDataService.update();
+		assertNotNull(held.getType(645L));
+	}
+
+	@Test
+	@SneakyThrows
 	void shouldSkipMostThingsWhenBlueprintIsBasicallyEmpty() {
 		setupBasicPrices();
 		// https://ref-data.everef.net/blueprints/33084
@@ -568,6 +613,27 @@ public class IndustryCostHandlerTest {
 	}
 
 	// ===========
+
+	@SneakyThrows
+	void removeInventionProbability(long blueprintId, long productId) {
+		var refdata = refDataService.getLoadedRefData();
+		var blueprint = refdata.getBlueprint(blueprintId);
+		var activities = new HashMap<>(blueprint.getActivities());
+		var invention = activities.get("invention");
+		var product = BlueprintMaterial.builder()
+				.typeId(productId)
+				.quantity(invention.getProducts().get(productId).getQuantity())
+				.build();
+		activities.put(
+				"invention", invention.toBuilder().product(productId, product).build());
+		refdata.putBlueprint(
+				blueprintId,
+				Blueprint.builder()
+						.blueprintTypeId(blueprint.getBlueprintTypeId())
+						.maxProductionLimit(blueprint.getMaxProductionLimit())
+						.activities(activities)
+						.build());
+	}
 
 	@SneakyThrows
 	void setupBasicPrices() {
