@@ -689,6 +689,15 @@ class RunTest(Fixture):
         self.assertEqual(workflow.read_done("delete")["summary"]["deleted_files"], 2)
         self.assertEqual(len(self.read("deleted.jsonl").splitlines()), 2)
 
+    def test_rclone_never_gets_an_empty_list(self):
+        workflow = self.run_find()
+        self.fake_today(delete)
+        for path in (OLD_FILE, OLD_FILE_2):
+            del self.site[path]
+        with patch.object(delete, "delete_files", side_effect=AssertionError):
+            self.run_step(delete)
+        self.assertEqual(workflow.read_done("delete")["summary"]["deleted_files"], 2)
+
     def test_only_find_lists_the_whole_site(self):
         self.run_find()
         self.assertIn(("", True), self.listings)
