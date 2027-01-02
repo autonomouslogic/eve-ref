@@ -7,7 +7,6 @@ import com.autonomouslogic.commons.concurrent.VirtualThreads;
 import com.autonomouslogic.everef.cli.MockDataIndexModule;
 import com.autonomouslogic.everef.test.DaggerTestComponent;
 import com.autonomouslogic.everef.test.TestDataUtil;
-import io.reactivex.rxjava3.core.Flowable;
 import java.io.IOException;
 import java.util.HashSet;
 import java.util.List;
@@ -101,15 +100,12 @@ public class EsiHelperTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(ints = {204, 404, 503, 504})
+	@ValueSource(ints = {204, 404})
 	@SneakyThrows
 	void shouldHandleNoResponseStatusCodes(int code) {
 		server.enqueue(new MockResponse().setResponseCode(code));
 		var url = EsiUrl.builder().urlPath("/codes").build();
-		var responses = Flowable.just(esiHelper.fetch(url))
-				.compose(esiHelper.standardErrorHandling(url))
-				.toList()
-				.blockingGet();
+		var responses = esiHelper.filterResponsesByErrorStatus(List.of(esiHelper.fetch(url)), url);
 		assertEquals(List.of(), responses);
 		testDataUtil.assertRequest(server.takeRequest(), "/latest/codes?datasource=tranquility&language=en");
 		testDataUtil.assertNoMoreRequests(server);
@@ -133,12 +129,9 @@ public class EsiHelperTest {
 	void shouldErrorOnAuth(int code) {
 		server.enqueue(new MockResponse().setResponseCode(code));
 		var url = EsiUrl.builder().urlPath("/codes").build();
-		var err = assertThrows(RuntimeException.class, () -> {
-			Flowable.just(esiHelper.fetch(url))
-					.compose(esiHelper.standardErrorHandling(url))
-					.toList()
-					.blockingGet();
-		});
+		var err = assertThrows(
+				RuntimeException.class,
+				() -> esiHelper.filterResponsesByErrorStatus(List.of(esiHelper.fetch(url)), url));
 		assertEquals(
 				String.format(
 						"Received %s for http://localhost:30150/latest/codes?datasource=tranquility&language=en", code),

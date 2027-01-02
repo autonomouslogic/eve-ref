@@ -293,7 +293,7 @@ public class EsiHelper {
 	 * @param url
 	 * @return
 	 */
-	private List<Response> filterResponsesByErrorStatus(List<Response> responses, EsiUrl url) {
+	public List<Response> filterResponsesByErrorStatus(List<Response> responses, EsiUrl url) {
 		var filtered = new ArrayList<Response>();
 		for (var response : responses) {
 			var status = response.code();
@@ -339,15 +339,5 @@ public class EsiHelper {
 		lastModified.ifPresent(
 				date -> obj.put("http_last_modified", date.toInstant().toString()));
 		return obj;
-	}
-
-	/**
-	 * @deprecated Use {@link EsiHelper#filterResponsesByErrorStatus(List, EsiUrl)} instead for blocking error handling.
-	 * @param url
-	 * @return
-	 */
-	@Deprecated(forRemoval = true)
-	public StandardErrorTransformer standardErrorHandling(EsiUrl url) {
-		return new StandardErrorTransformer(url);
 	}
 }
