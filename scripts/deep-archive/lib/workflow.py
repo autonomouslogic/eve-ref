@@ -221,8 +221,8 @@ def qbittorrent_settings():
 
 def qbittorrent_save_path(seed_dir):
     """
-    SEED_DIR as qBittorrent sees it, without a slash at the end, as qBittorrent reports it. It isn't checked, because with
-    Docker this path may not exist here.
+    SEED_DIR as qBittorrent sees it, without a slash at the end, as qBittorrent reports it. It isn't checked, because
+    with Docker this path may not exist here.
     """
     return os.environ.get("QBITTORRENT_SAVE_PATH", "").strip().rstrip("/") or seed_dir
 

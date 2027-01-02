@@ -88,6 +88,12 @@ class BuildFeedTest(unittest.TestCase):
         problems = quietly(publish.check_feed_item, body, "other-id", "c" * 40)
         self.assertTrue(any("no <item>" in p for p in problems))
 
+    def test_the_higher_id_is_first_for_the_same_time(self):
+        now = datetime.datetime(2026, 1, 1, tzinfo=datetime.timezone.utc)
+        root = ET.fromstring(publish.build_feed([entry(format_torrent_id(n), now) for n in (0, 1)]))
+        titles = [item.findtext("title") for item in root.iter("item")]
+        self.assertEqual(titles, [format_torrent_id(1), format_torrent_id(0)])
+
     def test_sorted_newest_first(self):
         entries = [
             entry(ID_OLDER, datetime.datetime(2024, 1, 1, tzinfo=datetime.timezone.utc)),

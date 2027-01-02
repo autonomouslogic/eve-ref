@@ -273,7 +273,7 @@ def feed_description(torrent_id):
 
 def build_feed(entries):
     items = []
-    for e in sorted(entries, key=lambda e: e["pub_date"], reverse=True):
+    for e in sorted(entries, key=lambda e: (e["pub_date"], e["id"]), reverse=True):
         magnet = build_magnet(e["id"], e["v1_info_hash"], e["trackers"][:MAGNET_TRACKERS])
         torrent_link = xml_escape.escape(torrent_url(e["id"], "torrent"))
         items.append(
