@@ -6,6 +6,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "lib"))
@@ -79,6 +80,32 @@ class LinkAllTest(MergeTestCase):
         merge.link_all(plan)
         merge.link_all(plan)  # doesn't raise
 
+    def test_resuming_after_the_staged_file_is_removed_is_a_noop(self):
+        plan, _ = self.plan_for("a/b.csv")
+        merge.link_all(plan)
+        merge.unlink_staging(plan)
+        merge.link_all(plan)  # doesn't raise
+        self.assertEqual(merge.verify_all(plan), [])
+
+    def test_resuming_after_a_restart_gave_the_disk_another_device_number(self):
+        plan, _ = self.plan_for("a/b.csv")
+        merge.link_all(plan)
+        real_stat = os.stat
+
+        def stat_after_restart(path, **kwargs):
+            mode, ino, dev, *rest = real_stat(path, **kwargs)
+            return os.stat_result((mode, ino, dev + 1, *rest))
+
+        with patch.object(os, "stat", stat_after_restart):
+            merge.link_all(plan)
+            self.assertEqual(merge.verify_all(plan), [])
+
+    def test_both_copies_missing_fails(self):
+        plan, staging_full = self.plan_for("a/b.csv")
+        os.remove(staging_full)
+        with self.assertRaises(merge.MergeError):
+            merge.link_all(plan)
+
     def test_a_real_collision_fails(self):
         plan, _ = self.plan_for("a/b.csv")
         os.makedirs(os.path.dirname(plan[0]["target"]), exist_ok=True)
@@ -86,6 +113,8 @@ class LinkAllTest(MergeTestCase):
             f.write("someone else's file")
         with self.assertRaises(merge.MergeError):
             merge.link_all(plan)
+        with open(plan[0]["target"], encoding="utf-8") as f:
+            self.assertEqual(f.read(), "someone else's file")
 
 
 class VerifyAllTest(MergeTestCase):

@@ -14,8 +14,8 @@ class MergeError(Exception):
 
 def build_plan(staging_dir, seed_dir, entries):
     """
-    entries has (path, size, modification time) for every file in the torrent. Returns one dict per file, with the
-    device and inode of the staged file. Raises MergeError if a staged file is missing or different.
+    entries has (path, size, modification time) for every file in the torrent. Returns one dict per file, with the inode
+    of the staged file. Raises MergeError if a staged file is missing or different.
     """
     plan = []
     for rel_path, size, mtime in entries:
@@ -35,24 +35,39 @@ def build_plan(staging_dir, seed_dir, entries):
                 "mtime": mtime,
                 "staging": staging_path,
                 "target": os.path.join(seed_dir, *rel_path.split("/")),
-                "dev": stat.st_dev,
                 "ino": stat.st_ino,
             }
         )
     return plan
 
 
+def _inode(path):
+    """
+    The inode of a file, or None if the file is missing. All hard links of a file have the same one. The device isn't
+    part of the plan, because its number can change when the computer restarts.
+    """
+    try:
+        return os.stat(path).st_ino
+    except FileNotFoundError:
+        return None
+
+
 def link_all(plan):
-    """Links each staged file to its target. An existing target must be the same file, from an earlier run."""
+    """
+    Links each staged file to its target. A target that an earlier run linked is skipped, because its staged file can be
+    gone already. Any other existing target is an error.
+    """
     for entry in plan:
         target = entry["target"]
+        if _inode(target) == entry["ino"]:
+            continue
         os.makedirs(os.path.dirname(target), exist_ok=True)
         try:
             os.link(entry["staging"], target)
         except FileExistsError:
-            stat = os.stat(target)
-            if (stat.st_dev, stat.st_ino) != (entry["dev"], entry["ino"]):
-                raise MergeError(f"{target} already exists and isn't the staged file {entry['staging']}: a collision")
+            raise MergeError(f"{target} already exists and isn't the staged file {entry['staging']}: a collision")
+        except FileNotFoundError:
+            raise MergeError(f"{entry['staging']} is missing, and {target} isn't a link to it")
 
 
 def verify_all(plan):
@@ -65,7 +80,7 @@ def verify_all(plan):
         except FileNotFoundError:
             problems.append(f"{target}: missing after linking")
             continue
-        if (stat.st_dev, stat.st_ino) != (entry["dev"], entry["ino"]):
+        if stat.st_ino != entry["ino"]:
             problems.append(f"{target}: not the staged file (different inode)")
         elif stat.st_size != entry["size"]:
             problems.append(f"{target}: {stat.st_size} bytes, expected {entry['size']}")

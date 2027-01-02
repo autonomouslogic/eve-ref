@@ -146,7 +146,7 @@ class LoadOrBuildPlanTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             plan_path = os.path.join(tmp, "merge-plan.json")
             saved = [{"path": "a.csv", "size": 1, "mtime": MTIME, "staging": "/gone", "target": "/also-gone",
-                      "dev": 1, "ino": 2}]
+                      "ino": 2}]
             with open(plan_path, "w", encoding="utf-8") as f:
                 json.dump(saved, f)
             # content_dir doesn't exist, so building a new plan would fail.

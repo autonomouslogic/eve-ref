@@ -32,6 +32,7 @@ from workflow import (  # noqa: E402
     parse_iso,
     previous_scripted_step,
     print_env_overrides,
+    qbittorrent_save_path,
     read_listing_gz,
     render_comment,
     root_file_names,
@@ -364,6 +365,19 @@ class LoadEnvTest(unittest.TestCase):
         with contextlib.redirect_stdout(out):
             print_env_overrides()
         self.assertIn("RCLONE_CONFIG_EVEREF_HARD_DELETE, RCLONE_EXCLUDE", out.getvalue())
+
+
+class QbittorrentSavePathTest(unittest.TestCase):
+    def save_path(self, value):
+        with patch.dict(os.environ, {"QBITTORRENT_SAVE_PATH": value}):
+            return qbittorrent_save_path("/seed")
+
+    def test_seed_dir_by_default(self):
+        self.assertEqual(self.save_path(""), "/seed")
+
+    def test_the_setting_wins_without_its_last_slash(self):
+        # qBittorrent reports save paths without it, and the checks compare them.
+        self.assertEqual(self.save_path("/downloads/"), "/downloads")
 
 
 class MinisignImageTest(unittest.TestCase):

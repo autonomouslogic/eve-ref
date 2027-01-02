@@ -220,8 +220,11 @@ def qbittorrent_settings():
 
 
 def qbittorrent_save_path(seed_dir):
-    """SEED_DIR as qBittorrent sees it. With Docker this path may not exist here, so it isn't checked."""
-    return os.environ.get("QBITTORRENT_SAVE_PATH", "").strip() or seed_dir
+    """
+    SEED_DIR as qBittorrent sees it, without a slash at the end, as qBittorrent reports it. With Docker this path may not
+    exist here, so it isn't checked.
+    """
+    return os.environ.get("QBITTORRENT_SAVE_PATH", "").strip().rstrip("/") or seed_dir
 
 
 # 00-preflight warns if qBittorrent has an older libtorrent (NOTES.md "libtorrent").

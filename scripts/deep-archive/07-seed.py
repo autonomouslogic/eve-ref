@@ -3,7 +3,8 @@
 Step 07 of the torrent workflow: moves the staged files into SEED_DIR and adds the torrent to qBittorrent.
 
 It links each file to its site path in SEED_DIR, checks the links, then removes the staged copies (lib/merge.py). An
-existing file is never replaced. If it's interrupted, run it again.
+existing file is never replaced. If it fails or is interrupted, run it again. A torrent that is already in qBittorrent
+isn't added again.
 
 The torrent must have the content layout NoSubfolder. With Original, qBittorrent doesn't find the files and starts to
 download (NOTES.md "Merged seed directory").
@@ -31,6 +32,7 @@ from workflow import (  # noqa: E402
     qbittorrent_settings,
     section,
     verify_signature,
+    warning,
 )
 
 STEP = "seed"
@@ -84,10 +86,8 @@ def main():
     except merge.MergeError as e:
         fail(str(e))
     merge.remove_empty_staging_dirs(content_dir)
-    print(
-        f"Linked {fmt_count(len(plan))} files into {workflow.seed_dir}, removed {fmt_count(len(removed))} staging "
-        f"copies, {content_dir} gone"
-    )
+    print(f"Linked {fmt_count(len(plan))} files into {workflow.seed_dir}, removed {fmt_count(len(removed))} staging copies")
+    report_leftovers(content_dir)
 
     section("qBittorrent")
     url, api_key = qbittorrent_settings()
@@ -98,31 +98,14 @@ def main():
         fail(f"Can't reach qBittorrent at {url}: {e}")
     print(f"{url}: qBittorrent {version}")
 
-    print(f"qBittorrent's torrent ID: {qbittorrent_id} (the v2 info-hash, truncated)")
-    try:
-        existing = client.info(qbittorrent_id)
-    except QbittorrentError as e:
-        fail(f"Can't read the torrents in qBittorrent: {e}")
-    if existing is not None:
-        fail(f"Torrent {qbittorrent_id} is already in qBittorrent: remove it by hand first if this is a redo")
-
     section("Add torrent")
     save_path = qbittorrent_save_path(workflow.seed_dir)
-    print(f"Adding {torrent_path}, save path {save_path}, content layout NoSubfolder")
-    try:
-        client.add_torrent_file(torrent_path, save_path, "NoSubfolder")
-    except QbittorrentError as e:
-        fail(f"Adding the torrent failed: {e}")
-
-    try:
-        info = wait_for(client, qbittorrent_id)
-    except QbittorrentError as e:
-        fail(f"Can't read the torrent back from qBittorrent: {e}")
-    if info is None:
-        fail(f"qBittorrent didn't report {qbittorrent_id} within {WAIT_TIMEOUT}s")
-    print(f"Added: state {info['state']}, {info['num_seeds']} seeds reported")
+    info = add_torrent(client, qbittorrent_id, torrent_path, save_path)
+    print(f"{qbittorrent_id}: state {info['state']}, {info['num_seeds']} seeds reported")
 
     section("Read back")
+    if info["save_path"] != save_path:
+        fail(f"qBittorrent has the torrent with the save path {info['save_path']}, expected {save_path}")
     check_no_subfolder(client, qbittorrent_id, entries)
     print(f"qBittorrent reports {fmt_count(len(entries))} files with no subfolder, matching the merged layout")
 
@@ -205,6 +188,33 @@ def load_or_build_plan(plan_path, content_dir, seed_dir, entries):
         json.dump(plan, f, indent=2, sort_keys=True)
     os.rename(tmp, plan_path)
     return plan
+
+
+def report_leftovers(content_dir):
+    """Warns about staged files that aren't in the torrent. The next 00-preflight stops if they're still there."""
+    if not os.path.exists(content_dir):
+        return
+    warning(f"{content_dir} still has files that aren't in the torrent: remove them by hand, e.g.")
+    leftovers = [os.path.join(folder, name) for folder, _folders, names in os.walk(content_dir) for name in names]
+    for path in sorted(leftovers)[:LOG_SAMPLE]:
+        warning(f"  {path}")
+
+
+def add_torrent(client, qbittorrent_id, torrent_path, save_path):
+    """Adds the torrent, unless an earlier run did. Returns its info from qBittorrent."""
+    try:
+        info = client.info(qbittorrent_id)
+        if info is not None:
+            print("Already in qBittorrent from an earlier run, not added again")
+            return info
+        print(f"Adding {torrent_path}, save path {save_path}, content layout NoSubfolder")
+        client.add_torrent_file(torrent_path, save_path, "NoSubfolder")
+        info = wait_for(client, qbittorrent_id)
+    except QbittorrentError as e:
+        fail(f"Can't add the torrent to qBittorrent: {e}")
+    if info is None:
+        fail(f"qBittorrent didn't report {qbittorrent_id} within {WAIT_TIMEOUT}s")
+    return info
 
 
 def check_no_subfolder(client, qbittorrent_id, entries):
