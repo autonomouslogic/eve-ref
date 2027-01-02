@@ -71,6 +71,7 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.junitpioneer.jupiter.SetEnvironmentVariable;
@@ -259,6 +260,31 @@ public class IndustryCostHandlerTest {
 		var output = jsonMapper.readValue(res.body(), IndustryCost.class);
 		assertNull(output.getInput().getStructureTypeId());
 		assertNull(output.getInput().getRigId());
+	}
+
+	@ParameterizedTest
+	@CsvSource({"me,-1", "me,11", "te,-1", "te,21"})
+	@SneakyThrows
+	void shouldReturn400ForOutOfRangeEfficiencies(String name, String value) {
+		setupBasicPrices();
+		var res = sendIndustryCostQuery(name + "=" + value);
+		assertEquals(400, res.statusCode(), res.body());
+		assertNull(sentryEvent.get());
+	}
+
+	@ParameterizedTest
+	@CsvSource({"me,0", "me,10", "te,0", "te,20"})
+	@SneakyThrows
+	void shouldAcceptEfficienciesAtLimits(String name, String value) {
+		setupBasicPrices();
+		var res = sendIndustryCostQuery(name + "=" + value);
+		assertEquals(200, res.statusCode(), res.body());
+	}
+
+	@SneakyThrows
+	private HttpResponse<String> sendIndustryCostQuery(String extraQuery) {
+		var uri = URI.create("http://localhost:" + API_TEST_PORT + "/v1/industry/cost?product_id=645&" + extraQuery);
+		return httpClient.send(HttpRequest.newBuilder().GET().uri(uri).build(), HttpResponse.BodyHandlers.ofString());
 	}
 
 	@Test
