@@ -77,6 +77,8 @@ EVE Ref (https://everef.net/) is a reference site for the game EVE Online. This 
 ## Build & Test
 
 The `Makefile` is the entry point for most tasks; it wraps Gradle and the `ui/` npm scripts.
+Run `make help` to list all targets. Give each new target its own `.PHONY` line and a `## description`, which
+`make help` prints.
 
 Java build requires jOOQ classes to exist first. `make` targets that need them depend on
 `generate-database`, which runs `./gradlew database:compileJava database:generateJooq`. **Run
