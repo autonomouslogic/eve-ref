@@ -2,7 +2,7 @@
 
 Produces the [market history dataset](../datasets/market-history.md).
 
-This job runs once a day, starting at 11:15 (cron `15 11 * * *`), right after downtime.
+This job runs once a day, starting at 11:15, right after downtime.
 It takes 22 to 23 hours to complete and has a maximum runtime of 23 hours 45 minutes.
 This is due to the ESI market history endpoint being rate limited to 300 requests per minute (5 per second)
 and that each region-type pair has to be requested individually.
