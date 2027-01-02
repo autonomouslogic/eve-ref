@@ -24,12 +24,17 @@
 - When fixing a bug, write a test that reproduces it first. Confirm that it fails, then implement the fix and confirm that it passes.
 - Don't run tests that need external credentials, cloud resources, or paid services without asking first.
 
+## Attribution
+- Never add Claude or Claude Code attribution to commits, PR titles, PR descriptions, or comments.
+- That includes `Co-Authored-By: Claude ...` trailers, `🤖 Generated with [Claude Code](...)` lines, session links, and any other line naming Claude or Anthropic as an author or tool.
+- Before you publish a PR description or commit, check that the text has none of these.
+
 ## Commits
 - Use Conventional Commits: `type: summary` or `type(scope): summary`.
 - Use a single line. No body text, bullet points, or long explanations. Say what changed and why, briefly.
 - Use the imperative mood and a capitalized summary, under 72 characters. For example: `fix: Retry requests on server errors`.
 - Types: `feat` is a minor release. `fix` and `perf` are patch releases. `refactor`, `test`, `docs`, and `ci` don't release. `chore` covers tooling and dependency updates. Where automated release tooling is used, `!` or `BREAKING CHANGE` makes a major release. Check the repo's release config for anything else.
-- Don't add co-author trailers, session links, or attribution lines.
+- Don't add co-author trailers, session links, or attribution lines (see Attribution).
 
 ## Breaking changes
 - Changes that remove something, or alter behavior users rely on, need the maintainer's approval before you choose a commit type or open a PR.
@@ -38,7 +43,7 @@
 - Keep PRs focused. Don't include unrelated changes or drive-by reformatting.
 - Run the test and lint commands before opening a PR. If you can't run one here (no Docker daemon, no credentials), say so in the PR description. Don't claim it passed.
 - PR description: concise, no fluff. State the problem and the solution. Include evidence (test output, before and after). Assume the reader knows the existing code.
-- Don't add attribution lines such as "Generated with ..." to PR descriptions or comments.
+- Don't add attribution lines to PR descriptions or comments (see Attribution).
 - When you open a PR at the user's request, watch its CI pipeline until it finishes.
 - Reviews can arrive after you open a PR. Fix the real problems, reply to the comments, and resolve the threads you addressed.
 - Never merge a PR yourself, never enable auto-merge, and don't approve PRs.
