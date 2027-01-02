@@ -2,6 +2,9 @@
 Tests for 03-load.py.
 """
 
+import bz2
+import gzip
+import hashlib
 import importlib.util
 import io
 import json
@@ -150,29 +153,6 @@ class FormatProgressTest(unittest.TestCase):
         self.assertIn("ETA unknown", load.format_progress(0, 10, 0, 10, 0))
 
 
-class ReadIndexListTest(unittest.TestCase):
-    def test_reads_records(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            path = os.path.join(tmp, "indexes.jsonl")
-            with open(path, "w", encoding="utf-8") as f:
-                f.write(json.dumps({"path": "a/index.json", "size": 5, "last_modified": "2024-01-01T00:00:00Z"}) + "\n")
-            files = load.read_index_list(path)
-            self.assertEqual(len(files), 1)
-            self.assertEqual(files[0].path, "a/index.json")
-            self.assertEqual(files[0].size, 5)
-
-    def test_missing_file_fails(self):
-        with self.assertRaises(SystemExit):
-            load.read_index_list("/nonexistent/indexes.jsonl")
-
-    def test_blank_lines_skipped(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            path = os.path.join(tmp, "indexes.jsonl")
-            with open(path, "w", encoding="utf-8") as f:
-                f.write("\n")
-            self.assertEqual(load.read_index_list(path), [])
-
-
 class CheckIndexCoverageTest(unittest.TestCase):
     def write_index(self, index_dir, folder, files_field):
         full = os.path.join(index_dir, *folder.split("/")) if folder else index_dir
@@ -251,10 +231,7 @@ class IndexTarTest(unittest.TestCase):
                 with open(full, "wb") as f:
                     f.write(content)
                 os.utime(full, (MTIME, MTIME))
-            indexes = [
-                load.Selected("a/index.json", 2, MTIME),
-                load.Selected("a/b/index.json", 8, MTIME),
-            ]
+            indexes = ["a/index.json", "a/b/index.json"]
             tar_path = os.path.join(out_dir, "everef-eve-online-deep-archive-00-index.tar.xz")
             load.write_index_tar(tar_path, index_dir, indexes)
             load.check_index_tar(tar_path, index_dir, indexes)  # doesn't fail
@@ -270,7 +247,7 @@ class IndexTarTest(unittest.TestCase):
             with open(full, "wb") as f:
                 f.write(b"{}")
             os.utime(full, (MTIME, MTIME))
-            indexes = [load.Selected("a/index.json", 2, MTIME)]
+            indexes = ["a/index.json"]
             tar1 = os.path.join(out_dir, "1.tar.xz")
             tar2 = os.path.join(out_dir, "2.tar.xz")
             load.write_index_tar(tar1, index_dir, indexes)
@@ -285,12 +262,11 @@ class IndexTarTest(unittest.TestCase):
             with open(full, "wb") as f:
                 f.write(b"{}")
             os.utime(full, (MTIME, MTIME))
-            indexes = [load.Selected("a/index.json", 2, MTIME)]
+            indexes = ["a/index.json"]
             tar_path = os.path.join(out_dir, "x.tar.xz")
             load.write_index_tar(tar_path, index_dir, indexes)
-            extra = load.Selected("b/index.json", 2, MTIME)
             with self.assertRaises(SystemExit):
-                load.check_index_tar(tar_path, index_dir, [*indexes, extra])
+                load.check_index_tar(tar_path, index_dir, [*indexes, "b/index.json"])
 
 
 class WriteSha256sumsTest(unittest.TestCase):
@@ -304,13 +280,68 @@ class WriteSha256sumsTest(unittest.TestCase):
 
 class Sha256OfTest(unittest.TestCase):
     def test_known_hash(self):
-        import hashlib
-
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "f")
             with open(path, "wb") as f:
                 f.write(b"hello")
             self.assertEqual(load.sha256_of(path), hashlib.sha256(b"hello").hexdigest())
+
+
+class HashAndTestTest(unittest.TestCase):
+    """An archive can have more than one stream, and a stream can end anywhere in a chunk."""
+
+    FORMATS = ((".bz2", bz2.compress), (".gz", gzip.compress))
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def check(self, suffix, content, chunk_size=load.CHUNK_SIZE):
+        """Returns the archive error, and checks the hash."""
+        path = os.path.join(self.tmp.name, "file" + suffix)
+        with open(path, "wb") as f:
+            f.write(content)
+        with patch.object(load, "CHUNK_SIZE", chunk_size):
+            digest, archive_error = load.hash_and_test(path)
+        self.assertEqual(digest, hashlib.sha256(content).hexdigest())
+        return archive_error
+
+    def test_good_archives(self):
+        for suffix, compress in self.FORMATS:
+            content = compress(b"hello " * 1000) + compress(b"world " * 1000)
+            for chunk_size in (1, 7, len(compress(b"hello " * 1000)), load.CHUNK_SIZE):
+                with self.subTest(suffix, chunk_size=chunk_size):
+                    self.assertIsNone(self.check(suffix, content, chunk_size))
+
+    def test_truncated_archives(self):
+        for suffix, compress in self.FORMATS:
+            with self.subTest(suffix):
+                self.assertIn("truncated", self.check(suffix, compress(b"hello " * 1000)[:-5]))
+
+    def test_a_truncated_second_stream(self):
+        for suffix, compress in self.FORMATS:
+            with self.subTest(suffix):
+                self.assertIn("truncated", self.check(suffix, compress(b"hello") + compress(b"world")[:-5]))
+
+    def test_damaged_archives(self):
+        for suffix, compress in self.FORMATS:
+            content = bytearray(compress(os.urandom(5000)))
+            content[2000] ^= 0xFF
+            with self.subTest(suffix):
+                self.assertIsNotNone(self.check(suffix, bytes(content)))
+
+    def test_not_an_archive_at_all(self):
+        for suffix, _compress in self.FORMATS:
+            with self.subTest(suffix):
+                self.assertIsNotNone(self.check(suffix, b"<html></html>"))
+
+    def test_an_empty_archive_is_truncated(self):
+        for suffix, _compress in self.FORMATS:
+            with self.subTest(suffix):
+                self.assertIn("truncated", self.check(suffix, b""))
+
+    def test_other_files_are_only_hashed(self):
+        self.assertIsNone(self.check(".csv", b"a,b,c"))
 
 
 if __name__ == "__main__":

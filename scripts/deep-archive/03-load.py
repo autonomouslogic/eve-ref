@@ -67,7 +67,7 @@ LOG_SAMPLE = 20
 
 
 def folder_of(path):
-    return path.rsplit("/", 1)[0] if "/" in path else ""
+    return path.rsplit("/", 1)[0]
 
 
 class Selected:
@@ -146,7 +146,9 @@ def main():
             if reflinked is not None:
                 took = fmt_duration(time.monotonic() - reflink_started)
                 print(f"cp --reflink=always: {fmt_count(reflinked)} files in {took}")
-            files_from = write_files_from(os.path.join(load_dir, "local-files-from.txt"), from_local)
+            files_from = write_files_from(
+                os.path.join(load_dir, "local-files-from.txt"), [f.path for f in from_local]
+            )
             print(f"rclone copy {local_dir} -> {content_dir}, {TRANSFERS} transfers, list in {files_from}")
             copy_started = time.monotonic()
             rclone_copy(local_dir, content_dir, files_from)
@@ -178,19 +180,15 @@ def main():
     print(f"{fmt_count(len(state.matching))} files ({fmt_bytes(total)}) in {content_dir}, all as selected")
 
     section("Index snapshot")
-    index_list_path = os.path.join(find_dir, "indexes.jsonl")
-    indexes = read_index_list(index_list_path)
-    index_dir = os.path.join(load_dir, "index")
-    os.makedirs(index_dir, exist_ok=True)
-    if indexes:
-        index_files_from = write_files_from(os.path.join(load_dir, "index-files-from.txt"), indexes)
-        print(f"rclone copy {remote} -> {index_dir}: {fmt_count(len(indexes))} index.json files, fresh from the bucket")
-        rclone_copy(remote, index_dir, index_files_from)
-    else:
-        print("No index.json files to snapshot")
     by_folder = defaultdict(list)
     for f in files:
         by_folder[folder_of(f.path)].append(f)
+    indexes = [f"{folder}/index.json" for folder in sorted(by_folder)]
+    index_dir = os.path.join(load_dir, "index")
+    os.makedirs(index_dir, exist_ok=True)
+    index_files_from = write_files_from(os.path.join(load_dir, "index-files-from.txt"), indexes)
+    print(f"rclone copy {remote} -> {index_dir}: {fmt_count(len(indexes))} index.json files, fresh from the bucket")
+    rclone_copy(remote, index_dir, index_files_from)
     coverage_problems = check_index_coverage(index_dir, by_folder)
     if coverage_problems:
         report_problems("selected files not covered by the downloaded index.json snapshot", coverage_problems)
@@ -303,19 +301,6 @@ def sha256_of(path):
     return sha256.hexdigest()
 
 
-def read_index_list(path):
-    if not os.path.isfile(path):
-        fail(f"Index list not found: {path}")
-    files = []
-    with open(path, encoding="utf-8") as f:
-        for line in f:
-            if not line.strip():
-                continue
-            record = json.loads(line)
-            files.append(Selected(record["path"], record["size"], parse_iso(record["last_modified"])))
-    return files
-
-
 def check_index_coverage(index_dir, by_folder):
     """
     Returns a problem for each selected file that the index.json of its folder doesn't list with the same size and
@@ -323,9 +308,7 @@ def check_index_coverage(index_dir, by_folder):
     """
     problems = []
     for folder, selected_files in sorted(by_folder.items()):
-        index_path = os.path.join(index_dir, *folder.split("/"), "index.json") if folder else os.path.join(
-            index_dir, "index.json"
-        )
+        index_path = os.path.join(index_dir, *folder.split("/"), "index.json")
         if not os.path.isfile(index_path):
             problems.extend(f"{f.path}: no index.json downloaded for its folder" for f in selected_files)
             continue
@@ -360,13 +343,13 @@ def check_index_coverage(index_dir, by_folder):
 def write_index_tar(tar_path, index_dir, indexes):
     """
     Writes the index.json files to a tarball, named by their site paths. The order, owner and mode are fixed, so the
-    same input always gives the same bytes.
+    same input always gives the same bytes. Each run writes it again, so an incomplete one from an earlier run is no
+    problem.
     """
-    tmp = tar_path + ".tmp"
-    with tarfile.open(tmp, "w:xz", format=tarfile.PAX_FORMAT) as tar:
-        for entry in sorted(indexes, key=lambda o: o.path):
-            full = os.path.join(index_dir, *entry.path.split("/"))
-            info = tar.gettarinfo(full, arcname=entry.path)
+    with tarfile.open(tar_path, "w:xz", format=tarfile.PAX_FORMAT) as tar:
+        for path in sorted(indexes):
+            full = os.path.join(index_dir, *path.split("/"))
+            info = tar.gettarinfo(full, arcname=path)
             info.uid = 0
             info.gid = 0
             info.uname = ""
@@ -375,14 +358,13 @@ def write_index_tar(tar_path, index_dir, indexes):
             info.mtime = int(os.stat(full).st_mtime)
             with open(full, "rb") as f:
                 tar.addfile(info, f)
-    os.rename(tmp, tar_path)
 
 
 def check_index_tar(tar_path, index_dir, indexes):
     """Opens the tarball again and compares it with the downloaded files."""
     with tarfile.open(tar_path, "r:xz") as tar:
         members = {m.name: m for m in tar.getmembers()}
-    expected_names = {entry.path for entry in indexes}
+    expected_names = set(indexes)
     problems = []
     if set(members) != expected_names:
         extra = sorted(set(members) - expected_names)
@@ -391,12 +373,11 @@ def check_index_tar(tar_path, index_dir, indexes):
             problems.append(f"extra members: {extra[:LOG_SAMPLE]}")
         if missing:
             problems.append(f"missing members: {missing[:LOG_SAMPLE]}")
-    for entry in indexes:
-        name = entry.path
+    for name in indexes:
         member = members.get(name)
         if member is None:
             continue
-        full = os.path.join(index_dir, *entry.path.split("/"))
+        full = os.path.join(index_dir, *name.split("/"))
         stat = os.stat(full)
         if member.size != stat.st_size:
             problems.append(f"{name}: tar size {member.size}, file {stat.st_size}")
@@ -417,11 +398,11 @@ def write_sha256sums(path, manifest_files):
     os.rename(tmp, path)
 
 
-def write_files_from(path, files):
+def write_files_from(list_path, paths):
     """Writes a list for rclone --files-from-raw, and returns its path."""
-    with open(path, "w", encoding="utf-8") as f:
-        f.writelines(o.path + "\n" for o in files)
-    return path
+    with open(list_path, "w", encoding="utf-8") as f:
+        f.writelines(path + "\n" for path in paths)
+    return list_path
 
 
 def exists_in(content_dir, selected):
@@ -609,12 +590,10 @@ class _Bz2Tester:
 
     def feed(self, chunk):
         while chunk:
-            self._decompressor.decompress(chunk)
-            if not self._decompressor.eof:
-                break
-            chunk = self._decompressor.unused_data
-            if chunk:
+            if self._decompressor.eof:
                 self._decompressor = bz2.BZ2Decompressor()
+            self._decompressor.decompress(chunk)
+            chunk = self._decompressor.unused_data
 
     def complete(self):
         return self._decompressor.eof
@@ -628,12 +607,10 @@ class _GzipTester:
 
     def feed(self, chunk):
         while chunk:
-            self._decompressor.decompress(chunk)
-            if not self._decompressor.eof:
-                break
-            chunk = self._decompressor.unused_data
-            if chunk:
+            if self._decompressor.eof:
                 self._decompressor = zlib.decompressobj(zlib.MAX_WBITS | 16)
+            self._decompressor.decompress(chunk)
+            chunk = self._decompressor.unused_data
 
     def complete(self):
         return self._decompressor.eof
