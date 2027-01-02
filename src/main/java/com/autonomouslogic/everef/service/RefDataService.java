@@ -42,13 +42,14 @@ public class RefDataService {
 				TimeUnit.MINUTES);
 	}
 
-	private void update() {
+	public void update() {
 		log.info("Updating reference data");
 		var oldData = loadedRefData;
 		loadedRefData = refDataUtil.loadLatestRefData().blockingGet();
 		log.info("Reference data updated");
 		if (oldData != null) {
-			oldData.close();
+			// Requests that started before the swap may still be using the old data.
+			scheduler.schedule(oldData::close, 1, TimeUnit.MINUTES);
 		}
 	}
 
