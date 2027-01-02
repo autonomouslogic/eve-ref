@@ -21,22 +21,16 @@ die() {
   exit 1
 }
 
-# The environment overrides torrents.env, as in load_env.
+# Runs Python code after load_env, so that every step reads torrents.env in the same way.
+with_settings() {
+  python3 -I -c "import os, sys; sys.path.insert(0, sys.argv[1]); import workflow; workflow.load_env(); $1" "$LIB_DIR"
+}
+
 load_settings() {
-  local env_file="${TORRENTS_ENV:-$SELF_DIR/torrents.env}"
-  local pre_scratch_dir="${SCRATCH_DIR-}" pre_minisign_key_path="${MINISIGN_KEY_PATH-}"
-  if [[ -f "$env_file" ]]; then
-    set -a
-    # shellcheck disable=SC1090
-    source "$env_file"
-    set +a
-  fi
-  # begin_step shows these after the log starts.
-  ENV_OVERRIDES=()
-  [[ -n "$pre_minisign_key_path" && "$pre_minisign_key_path" != "${MINISIGN_KEY_PATH:-}" ]] && ENV_OVERRIDES+=(MINISIGN_KEY_PATH)
-  [[ -n "$pre_scratch_dir" && "$pre_scratch_dir" != "${SCRATCH_DIR:-}" ]] && ENV_OVERRIDES+=(SCRATCH_DIR)
-  SCRATCH_DIR="${pre_scratch_dir:-${SCRATCH_DIR:-}}"
-  MINISIGN_KEY_PATH="${pre_minisign_key_path:-${MINISIGN_KEY_PATH:-}}"
+  # begin_step shows this after the log starts.
+  SETTINGS_NOTE="$(with_settings 'workflow.print_env_overrides()')"
+  SCRATCH_DIR="$(with_settings 'print(os.environ.get("SCRATCH_DIR", ""))')"
+  MINISIGN_KEY_PATH="$(with_settings 'print(os.environ.get("MINISIGN_KEY_PATH", ""))')"
   [[ -n "$SCRATCH_DIR" ]] || die "SCRATCH_DIR is not set (environment or torrents.env)"
   [[ -n "$MINISIGN_KEY_PATH" ]] || die "MINISIGN_KEY_PATH is not set (environment or torrents.env): path to the minisign private key"
   [[ -d "$SCRATCH_DIR" ]] || die "SCRATCH_DIR does not exist: $SCRATCH_DIR"
@@ -62,10 +56,7 @@ begin_step() {
   exec 3>&1 4>&2
   exec > >(tee -a "$SCRATCH_DIR/log/$STEP_NAME-$(date -u +%Y%m%dT%H%M%SZ).log") 2>&1
   echo "🚀 $STEP_NAME: $TORRENT_ID"
-  if [[ ${#ENV_OVERRIDES[@]} -gt 0 ]]; then
-    local IFS=","
-    echo "Note: set in the environment, overriding torrents.env: ${ENV_OVERRIDES[*]}" | sed 's/,/, /g'
-  fi
+  [[ -z "$SETTINGS_NOTE" ]] || echo "$SETTINGS_NOTE"
 }
 
 # Writes the same format as Workflow.complete.
