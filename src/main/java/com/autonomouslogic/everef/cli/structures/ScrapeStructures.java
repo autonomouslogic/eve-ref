@@ -160,6 +160,9 @@ public class ScrapeStructures implements Command {
 	@Inject
 	protected RefdataApi refdataApi;
 
+	@Inject
+	protected ArchivedStructures archivedStructures;
+
 	@Setter
 	private ZonedDateTime scrapeTime;
 
@@ -199,6 +202,7 @@ public class ScrapeStructures implements Command {
 						initMarketStructures(),
 						loadPreviousScrape(),
 						clearOldStructures(),
+						restoreArchivedStructures(),
 						prepareStructureIds()
 								.flatMapCompletable(
 										id -> Completable.concatArray(
@@ -210,6 +214,14 @@ public class ScrapeStructures implements Command {
 						populateLocations(),
 						buildOutput().flatMapCompletable(this::uploadFiles))
 				.blockingAwait();
+	}
+
+	private Completable restoreArchivedStructures() {
+		return Completable.fromAction(() -> {
+			var archived = archivedStructures.load();
+			archived.forEach(structureStore::restoreArchived);
+			log.info("Merged {} archived structures", archived.size());
+		});
 	}
 
 	private Completable initLogin() {
@@ -250,35 +262,37 @@ public class ScrapeStructures implements Command {
 	}
 
 	private Completable loadPreviousScrape() {
-		return Maybe.defer(() -> {
-					log.info("Downloading latest structures");
-					var baseUrl = Configs.DATA_BASE_URL.getRequired();
-					var url = baseUrl + "/" + STRUCTURES.createLatestPath();
-					var file = tempFiles.tempFile("structures-latest", ".json").toFile();
-					try (var response = okHttpWrapper.download(url, file)) {
-						if (response.code() != 200) {
-							log.warn("Failed loading latest structures: HTTP {}, ignoring", response.code());
-							return Maybe.empty();
-						}
-						return Maybe.just(file);
-					}
-				})
-				.flatMapCompletable(file -> {
-					var type = jsonMapper
-							.getTypeFactory()
-							.constructMapType(LinkedHashMap.class, String.class, ObjectNode.class);
-					Map<String, ObjectNode> map = jsonMapper.readValue(file, type);
-					log.info("Loaded {} structures from previous scrape", map.size());
-					map.forEach((key, value) -> {
-						structureStore.put(value);
-					});
-					structureStore.resetBooleans();
-					return Completable.complete();
-				})
-				.onErrorResumeNext(e -> {
-					log.warn("Failed loading latest structures, ignoring", e);
-					return Completable.complete();
-				});
+		return Maybe.defer(this::downloadPreviousScrape).flatMapCompletable(file -> {
+			var type =
+					jsonMapper.getTypeFactory().constructMapType(LinkedHashMap.class, String.class, ObjectNode.class);
+			Map<String, ObjectNode> map = jsonMapper.readValue(file, type);
+			log.info("Loaded {} structures from previous scrape", map.size());
+			map.forEach((key, value) -> {
+				structureStore.put(value);
+			});
+			structureStore.resetBooleans();
+			return Completable.complete();
+		});
+	}
+
+	/**
+	 * Downloads the latest file. A 404 means there is no previous scrape, any other failure fails the run.
+	 */
+	private Maybe<File> downloadPreviousScrape() {
+		log.info("Downloading latest structures");
+		var baseUrl = Configs.DATA_BASE_URL.getRequired();
+		var url = baseUrl + "/" + STRUCTURES.createLatestPath();
+		var file = tempFiles.tempFile("structures-latest", ".json").toFile();
+		try (var response = okHttpWrapper.download(url, file)) {
+			if (response.code() == 404) {
+				log.info("No previous structures found");
+				return Maybe.empty();
+			}
+			if (response.code() != 200) {
+				throw new IllegalStateException("Failed loading latest structures: HTTP " + response.code());
+			}
+			return Maybe.just(file);
+		}
 	}
 
 	private Completable clearOldStructures() {

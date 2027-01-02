@@ -71,6 +71,15 @@ curl -s https://data.everef.net/structures/structures-latest.v2.json | jq '.[] |
 
 The version 1 files are simply a lists of public structure IDs from the `/universe/structures/` ESI endpoint.
 
+### 2026 data gaps
+
+Archived files from 2026-05-20 18:41 UTC until the correction can be missing structures.
+Their `first_seen` values can also be too late.
+These files are not corrected.
+
+The latest file and archived files from the first run after the correction are complete.
+See [#1202](https://github.com/autonomouslogic/eve-ref/issues/1202) for details.
+
 ### Other sources
 
 * Adam4Eve maintains a list of structures accessible at [adam4eve.eu/structures.php](https://www.adam4eve.eu/structures.php) with exports at [static.adam4eve.eu/IDs/](https://static.adam4eve.eu/IDs/).
