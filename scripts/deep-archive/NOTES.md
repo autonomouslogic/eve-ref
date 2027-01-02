@@ -22,6 +22,8 @@ code. See [`README.md`](README.md) for how to run them. The code and its comment
 - A full listing is about 1,000 class C transactions for a million files and takes minutes. In the purge, only
   `d01-find` makes one. `d03-delete` lists only the folders on its list, so it doesn't notice files that disappear
   elsewhere.
+- A listing can have a folder twice, it seems (see "Purging"). The scripts keep listings by path, so that each file
+  counts once.
 - On B2, a new upload always gets a new modification time. Size and modification time are enough to detect a change.
 - rclone prints "Entry doesn't belong in directory ... (too short)" for folder marker objects such as `ccp/`. It skips
   them, and so does `DataIndex`.
@@ -91,8 +93,8 @@ files.
 `MAX_TORRENT_BYTES` (10 MB) is the largest `.torrent` that libtorrent opens with its default settings. The qBittorrent
 Web UI hung on an 11.4 MB one.
 
-- The size depends on the number of files, not on the data. A v1 torrent needs about 95 to 131 bytes per file, and 20
-  bytes per piece.
+- The size depends on the number of files, not on the data. The published torrents need about 140 bytes per file, and
+  20 bytes per piece.
 - A normal 300 GiB torrent is about 3 MB.
 - Many small files can reach this limit before `MIN_BYTES`. `01-find` accepts that, because the size limit did its job.
 

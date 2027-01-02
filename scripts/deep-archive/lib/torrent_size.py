@@ -24,7 +24,8 @@ def _int(n):
 
 
 _LENGTH = _str(len("length"))
-_MTIME = _str(len("mtime"))
+# A POSIX timestamp has 10 digits until the year 2286.
+_MTIME = _str(len("mtime")) + _int(9_999_999_999)
 _PATH = _str(len("path"))
 
 
@@ -36,13 +37,13 @@ class TorrentSize:
         self._entry_bytes = 0
         self._entry_tokens = 0
 
-    def add(self, path, size, mtime=1):
-        """path is relative to the root folder of the torrent. mtime only has to be non-zero."""
+    def add(self, path, size):
+        """path is relative to the root folder of the torrent."""
         parts = [len(p.encode("utf-8")) for p in path.split("/")]
         self.files += 1
         self._total_size += size
         # d6:lengthi<size>e5:mtimei<mtime>e4:pathl<parts>ee
-        self._entry_bytes += 2 + _LENGTH + _int(size) + _MTIME + _int(mtime) + _PATH + 2 + sum(_str(p) for p in parts)
+        self._entry_bytes += 2 + _LENGTH + _int(size) + _MTIME + _PATH + 2 + sum(_str(p) for p in parts)
         self._entry_tokens += 10 + len(parts)
 
     @property

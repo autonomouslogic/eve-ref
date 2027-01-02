@@ -110,7 +110,7 @@ class RealTorrentTest(unittest.TestCase):
 
         estimate = TorrentSize(PIECE_SIZE)
         for path, size in files.items():
-            estimate.add(path, size, MTIME)
+            estimate.add(path, size)
         return actual_bytes, estimate
 
     def test_estimate_is_close_to_a_real_torrent(self):
@@ -145,7 +145,8 @@ class RealTorrentTest(unittest.TestCase):
         self.assertLess(estimate.bytes - actual_bytes, FIXED_BYTES)
 
     def test_estimate_scales_with_many_tiny_files(self):
-        files = {f"incursions/history/2022/{day:03d}/incursions.json": 200 for day in range(1, 201)}
+        # With this many files, one byte too few per file is more than the spare room in FIXED_BYTES.
+        files = {f"incursions/history/2022/{day:04d}/incursions.json": 20 for day in range(1, 5001)}
         actual_bytes, estimate = self._build(files)
         self.assertGreaterEqual(estimate.bytes, actual_bytes)
         self.assertLess(estimate.bytes - actual_bytes, FIXED_BYTES)

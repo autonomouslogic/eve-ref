@@ -8,7 +8,6 @@ A file's date comes from its modification time and its name (lib/dating.py). It 
 Writes to SCRATCH_DIR/find/:
     files.jsonl        the selection, with size, modification time and date
     files.txt          the paths only
-    indexes.jsonl      the index.json files for 03-load to snapshot
     listing.jsonl.gz   the full bucket listing
     report.txt         the report to review
     summary.json       the same as JSON
@@ -208,7 +207,6 @@ def main():
     os.makedirs(tmp_dir)
     write_file_list(os.path.join(tmp_dir, "files.jsonl"), selected, DATA_BASE_URL)
     write_plain_file_list(os.path.join(tmp_dir, "files.txt"), selected)
-    write_file_list(os.path.join(tmp_dir, "indexes.jsonl"), indexes, DATA_BASE_URL)
     write_listing(os.path.join(tmp_dir, "listing.jsonl.gz"), listing)
     write_text(os.path.join(tmp_dir, "summary.json"), json.dumps(summary, indent=2, sort_keys=True) + "\n")
     write_text(os.path.join(tmp_dir, "report.txt"), report)
@@ -249,19 +247,18 @@ def list_remote(data_remote, progress_seconds):
     print(f"Listing {data_remote}")
     started = time.monotonic()
     last_progress = started
-    listing = []
-    total = 0
+    listing = {}  # by path, because a listing can have a folder twice (NOTES.md "Storage")
     for path, size, mtime in lsjson(data_remote, recursive=True):
-        listing.append(Obj(path, size, mtime))
-        total += size
+        listing[path] = Obj(path, size, mtime)
         now = time.monotonic()
         if progress_seconds and now - last_progress >= progress_seconds:
             last_progress = now
-            print(f"{fmt_count(len(listing))} files ({fmt_bytes(total)}) so far, at {path}")
+            print(f"{fmt_count(len(listing))} files so far, at {path}")
+    total = sum(o.size for o in listing.values())
     print(
         f"Listed {fmt_count(len(listing))} files ({fmt_bytes(total)}) in {fmt_duration(time.monotonic() - started)}"
     )
-    return listing
+    return list(listing.values())
 
 
 def existing_seed_paths(seed_dir):

@@ -196,6 +196,22 @@ class TorrentIdTest(unittest.TestCase):
         self.assertFalse(find.is_torrent_id("feed"))
 
 
+class ListRemoteTest(unittest.TestCase):
+    def list_remote(self, entries):
+        with mock.patch.object(find, "lsjson", return_value=iter(entries)):
+            return quietly(find.list_remote, "remote", 0)
+
+    def test_reads_every_file(self):
+        listing = self.list_remote([("a/1.json", 10, 1_600_000_000.5), ("a/2.json", 20, 1_600_000_000)])
+        self.assertEqual([(o.path, o.size, o.mtime) for o in listing], [
+            ("a/1.json", 10, 1_600_000_000.5), ("a/2.json", 20, 1_600_000_000)
+        ])
+
+    def test_a_folder_listed_twice_counts_once(self):
+        entries = [("a/1.json", 10, 1_600_000_000), ("a/2.json", 20, 1_600_000_000)]
+        self.assertEqual([o.path for o in self.list_remote(entries * 2)], ["a/1.json", "a/2.json"])
+
+
 class LoadPublishedListsTest(unittest.TestCase):
     def load(self, listing, texts):
         with mock.patch.object(find, "rclone", side_effect=lambda *args: texts[args[-1]]):
