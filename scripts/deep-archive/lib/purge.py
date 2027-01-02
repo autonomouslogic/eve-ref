@@ -1,5 +1,5 @@
 """
-purge: what the purge scripts (d00-preflight, d01-find, d03-dryrun, d04-delete) share -- the rules for what may be
+purge: what the purge scripts (d00-preflight, d01-find, d03-delete) share -- the rules for what may be
 deleted from data.everef.net, and the workflow plumbing around them (README "Purge", NOTES.md "Purging").
 
 A file on the site may be deleted only if every one of these holds (blockers returns what stops it):
@@ -19,7 +19,6 @@ refuses to rerun, or to start before the previous scripted step completed.
 
 import contextlib
 import datetime
-import hashlib
 import json
 import os
 import stat
@@ -29,6 +28,7 @@ from collections import namedtuple
 
 import seed_dir
 from dating import file_date
+from qbittorrent import Client, QbittorrentError
 from workflow import (
     DEEP_ARCHIVE_DIR,
     TORRENTS_DIR_NAME,
@@ -44,6 +44,8 @@ from workflow import (
     lsjson,
     match_paths,
     print_env_overrides,
+    qbittorrent_save_path,
+    qbittorrent_settings,
     rclone,
     rclone_run,
     required_dir,
@@ -51,11 +53,12 @@ from workflow import (
     section,
     site_path_problem,
     start_log,
+    warning,
 )
 
 LOG_SAMPLE = 20
 
-PURGE_STEPS = ["preflight", "find", "review", "dryrun", "delete"]
+PURGE_STEPS = ["preflight", "find", "review", "delete"]
 PURGE_MANUAL_STEPS = {"review"}
 
 # Never deleted from the site, whatever a torrent holds (glob patterns from the site root, workflow.match_paths).
@@ -144,14 +147,6 @@ def write_text(path, text):
     with open(path + ".tmp", "w", encoding="utf-8") as f:
         f.write(text)
     os.rename(path + ".tmp", path)
-
-
-def sha256_of(path):
-    digest = hashlib.sha256()
-    with open(path, "rb") as f:
-        for block in iter(lambda: f.read(1 << 20), b""):
-            digest.update(block)
-    return digest.hexdigest()
 
 
 def read_path_list(path):
@@ -283,10 +278,10 @@ def plan_purge(archived, site, seed, first_kept_year):
 
 def verify_list(paths, archived, site, seed, first_kept_year):
     """
-    (records, gone) for a list of paths to delete (a reviewed delete.txt, a verified list), checked from scratch
-    against fresh data: records for those that may be deleted, the paths no longer on the site left out. Fails if
-    any other path is blocked, listing them: nothing that isn't an archived, old, unchanged, copied file is ever
-    deleted, and a list that says otherwise is stale or wrong.
+    (records, gone) for a list of paths to delete (the reviewed delete.txt), checked from scratch against fresh
+    data: records for those that may be deleted, the paths no longer on the site left out. Fails if any other path is
+    blocked, listing them: nothing that isn't an archived, old, unchanged, copied file is ever deleted, and a list
+    that says otherwise is stale or wrong.
     """
     records = []
     gone = []
@@ -307,12 +302,12 @@ def verify_list(paths, archived, site, seed, first_kept_year):
     return records, gone
 
 
-def check_not_stale_year(done_first_kept_year, today):
-    """Fails if the list was made for an earlier year than today's rule: its kept years would be too few."""
-    if done_first_kept_year < keep_from_year(today):
+def check_list_year(list_first_kept_year, today):
+    """Fails if d01-find made the list under another year's rule than today's: d02 reviewed it against that rule."""
+    if list_first_kept_year != keep_from_year(today):
         fail(
-            f"d01-find kept files from {done_first_kept_year} on, but it's now {today.year}: files from "
-            f"{keep_from_year(today)} on must be kept. Delete the completion files and run d01-find again"
+            f"d01-find kept files from {list_first_kept_year} on, but today ({today}) the rule is "
+            f"{keep_from_year(today)} on. Delete d01-find's completion file and run it again"
         )
 
 
@@ -365,6 +360,21 @@ def check_published(remote, torrents_dir, torrents, archived, scratch_dir):
         problems += published_problems(
             torrent_id, local, published_torrent, published_list, by_torrent.get(torrent_id, [])
         )
+    return problems
+
+
+def check_qbittorrent(seed, torrents):
+    """Why qBittorrent isn't seeding every torrent cleanly from SEED_DIR (seed_dir.check_qbittorrent), as strings."""
+    url, api_key = qbittorrent_settings()
+    try:
+        client = Client(url, api_key)
+        version = client.version()
+    except (QbittorrentError, ValueError) as e:
+        return [f"Can't use qBittorrent's Web API at {url}: {e}"]
+    save_path = qbittorrent_save_path(seed)
+    problems = seed_dir.check_qbittorrent(client, torrents, save_path)
+    if not problems:
+        print(f"{url}: qBittorrent {version}, all {len(torrents)} torrents seeding cleanly, save path {save_path}")
     return problems
 
 
@@ -435,35 +445,42 @@ def files_from(paths):
         os.remove(f.name)
 
 
-def dry_run(remote, paths):
-    """rclone's dry run of deleting exactly these paths, checked (check_dry_run). Deletes nothing."""
-    if not paths:
-        print("Nothing to delete")
-        return
-    with files_from(paths) as list_file:
-        check_dry_run(remote, list_file, paths)
-
-
 def delete_files(remote, paths):
     """
     Deletes exactly these paths, never by prefix or pattern: rclone delete --files-from-raw, only after a dry run of
-    the same list matched it exactly (check_dry_run), and with --max-delete at its length, so rclone itself refuses
-    to delete more. B2 soft-deletes (hard_delete is fixed to false, lib/workflow.py): treat this as permanent anyway.
+    the same list matched it exactly (check_dry_run fails otherwise), and with --max-delete at its length, so rclone
+    itself refuses to delete more. B2 soft-deletes (hard_delete is fixed to false, lib/workflow.py): treat this as
+    permanent anyway. An rclone error while deleting is only a warning: list the site afterwards to see what's left.
     """
-    if not paths:
-        return
     with files_from(paths) as list_file:
+        section("rclone dry run")
         check_dry_run(remote, list_file, paths)
+        section("Deleting")
         # --files-from-raw: every line is a path as it is (--files-from would skip lines starting with # or ;).
-        rclone_run("delete", remote, "--files-from-raw", list_file, "--max-delete", str(len(paths)))
+        code = rclone_run(
+            "delete",
+            remote,
+            "--files-from-raw",
+            list_file,
+            "--max-delete",
+            str(len(paths)),
+            "--stats",
+            "1m",
+            "--stats-log-level",
+            "NOTICE",
+            check=False,
+        )
+    if code != 0:
+        warning(f"rclone delete ended with errors (exit code {code}): checking what's left on the site")
 
 
 def check_dry_run(remote, list_file, paths):
     """
-    Runs rclone delete --dry-run with the list file, the same arguments as the delete itself, and fails unless rclone
-    would delete exactly these paths: none missing, nothing else.
+    Runs rclone delete --dry-run with the list file, and fails unless rclone would delete exactly these paths: none
+    missing, nothing else. Without --max-delete, which counts a file twice if a listing returns its folder twice: the
+    names are compared instead.
     """
-    args = ["rclone", "delete", remote, "--files-from-raw", list_file, "--max-delete", str(len(paths))]
+    args = ["rclone", "delete", remote, "--files-from-raw", list_file]
     try:
         result = subprocess.run([*args, "--dry-run", "--use-json-log"], capture_output=True, text=True)
     except FileNotFoundError:
@@ -492,8 +509,8 @@ def check_dry_run(remote, list_file, paths):
 def parse_dry_run_log(text):
     """
     (paths, other messages) from rclone's JSON log (--use-json-log) of a delete --dry-run: each file the dry run skips
-    is an entry with "skipped": "delete" and the file's path as "object". Other entries give their "msg"; lines that
-    aren't JSON are kept as they are.
+    is an entry with "skipped": "delete" and the file's path as "object". Other entries give their "msg", after the
+    "object" it's about if there is one; lines that aren't JSON are kept as they are.
     """
     paths = set()
     messages = []
@@ -509,7 +526,8 @@ def parse_dry_run_log(text):
         elif entry.get("skipped") == "delete" and isinstance(entry.get("object"), str):
             paths.add(entry["object"])
         else:
-            messages.append(str(entry.get("msg", line)))
+            message = str(entry.get("msg", line))
+            messages.append(f"{entry['object']}: {message}" if entry.get("object") else message)
     return paths, messages
 
 

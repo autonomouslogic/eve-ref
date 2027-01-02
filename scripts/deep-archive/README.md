@@ -196,9 +196,8 @@ in `SyncFuzzworkOrdersets`), or the sync would upload deleted ordersets again.
 | d00 Preflight                | `./d00-preflight.py`      |                                                             | read   |
 | d01 Find                     | `./d01-find.py`           | `$PURGE_DIR/find/`                                          | read   |
 | d02 Review the list          | manual                    |                                                             |        |
-| d03 Dry run                  | `./d03-dryrun.py`         | `$PURGE_DIR/dryrun/`                                        | read   |
-| d04 Delete                   | `./d04-delete.py`         | `deleted.jsonl`                                             | **delete** |
-| d05 Index the site           | manual                    | the site's `index.json` and `index.html` files              | write  |
+| d03 Delete                   | `./d03-delete.py`         | `deleted.jsonl`                                             | **delete** |
+| d04 Index the site           | manual                    | the site's `index.json` and `index.html` files              | write  |
 
 A step refuses to start unless the one before it completed (d03 needs d01; d02 has no completion file), and
 refuses to run twice. Set `PURGE_DIR` in `torrents.env` (Appendix B) to a new, empty folder, apart from `$SEED_DIR` and
@@ -225,26 +224,28 @@ Read `$PURGE_DIR/find/report.txt` and `find/delete.txt`:
   has been looked at.
 - The total is what's expected.
 
-To delete less, remove lines from `find/delete.txt`. Adding a line only makes d03 fail: it checks every path again.
+To delete less, remove lines from `find/delete.txt`. A line added by hand passes the same checks or stops
+d03. This is the last manual check: d03 deletes what's on the list without asking.
 
-### d03: Dry run
-Checks every path in the reviewed `delete.txt` from scratch against the signed torrents, a fresh listing of the site and
-`$SEED_DIR`, by the same rules. A path that's blocked now, or dated in a kept year (the year may have turned since d01),
-fails the step; one already gone is dropped. Then `rclone delete --dry-run --files-from-raw` of the rest, and compares
-rclone's own log of what it would delete with the list: exactly the same, none missing, nothing else. Writes
-`dryrun/verified.txt`, the list d04 deletes, and its SHA-256.
+### d03: Delete
+Deletes `find/delete.txt` from the site. It doesn't ask first: your review of the list is the confirmation. Any check
+that fails stops it with nothing deleted:
+- The list was made under this year's rule, and every line is a data file's path.
+- Every torrent's signature is valid, `$SEED_DIR` matches the torrents, the published torrents are the signed ones, and
+  qBittorrent seeds every one cleanly.
+- Every path on the list passes the rules above, against a fresh listing of the site. One blocked path stops the step.
+  Paths already gone are skipped.
+- rclone's dry run would delete exactly the list: none missing, nothing else.
 
-### d04: Delete
-Checks `dryrun/verified.txt` is the file d03 wrote, verifies every path again, runs the dry run again, then asks
-for the number of files typed back. After that, it verifies a third time against a new listing (the answer can come
-much later), and deletes with `rclone delete --files-from-raw`, an explicit list, never a prefix or a pattern, with
-`--max-delete` set to its length so rclone itself refuses to delete more. Then lists the site once more: every deleted
-path must be gone and every other file that was there must still be.
+Then it deletes with `rclone delete --files-from-raw`, an explicit list, never a prefix or a pattern, with
+`--max-delete` set to its length so rclone itself refuses to delete more. Then it lists the site once more: every path
+on the list must be gone and every other file that was there must still be. Writes `deleted.jsonl`.
+
 Running it again after a failure finishes the job: files already gone are skipped.
 - Folders left holding nothing but index files are listed in `index-only-folders.txt` and as warnings. They're not
   deleted: only files in a torrent ever are.
 
-### d05: Index the site (manual)
+### d04: Index the site (manual)
 `DataIndex` doesn't remove a folder's old index files when it no longer lists it, and its parents still link the
 deleted files until it runs (NOTES.md "Stale index files"). From a checkout with production settings in the environment:
 ```
@@ -267,7 +268,7 @@ data"). Then delete `$PURGE_DIR`.
 - **Output**, like the roll-up scripts: `🚀` once, `🔵` sections, `🟡` warnings (the step carries on), `🔴`
   errors (the step stops), `✅` last on success. Everything is also
   logged to `$SCRATCH_DIR/log/<NN>-<step>-<UTC time>.log`.
-- **Show, then go ahead.** The writes (`07-seed`, `09-publish`) show what they do, then do it without asking.
+- **Show, then go ahead.** The writes (`07-seed`, `09-publish`, `d03-delete`) show what they do, then do it without asking.
 - **Checks re-derive everything** from the bucket, disk, qBittorrent or site. Signatures are verified again before
   each use.
 - The two signing steps are bash (`lib/sign.sh`), with the same rules.
@@ -280,7 +281,7 @@ step names the settings the environment overrides.
 | Setting | What |
 |---|---|
 | `SCRATCH_DIR` | Work files for the current workflow. Empty when it starts; deleted by hand at the end. |
-| `PURGE_DIR` | Work files for a purge (`d00` to `d04`). Empty when it starts; deleted by hand at the end. Separate from `SEED_DIR`, and a different folder from `SCRATCH_DIR`. |
+| `PURGE_DIR` | Work files for a purge (`d00` to `d03`). Empty when it starts; deleted by hand at the end. Separate from `SEED_DIR`, and a different folder from `SCRATCH_DIR`. |
 | `SEED_DIR` | Every published torrent's files, merged into one tree matching data.everef.net (no torrent's own root folder), kept for seeding. Separate from `SCRATCH_DIR`. |
 | `DATA_BUCKET` | The data site's bucket on B2. Its root is the site root. |
 | `RCLONE_CONFIG_EVEREF_ACCOUNT`, `RCLONE_CONFIG_EVEREF_KEY` | The B2 key. |
@@ -297,7 +298,7 @@ setting is ignored, and named); and the trackers, `lib/trackers.txt` (not a sett
 scripts/deep-archive/
   README.md, NOTES.md                  # this process; design notes for working on the scripts
   00-preflight.py … 09-publish.py      # the steps; 04 and 06 are .sh
-  d00-preflight.py … d04-delete.py     # the purge steps (d02 is manual)
+  d00-preflight.py … d03-delete.py     # the purge steps (d02 and d04 are manual)
   check-seed-dir.py                    # standalone SEED_DIR inventory check, not a numbered step
   lib/                                 # shared code (workflow.py, purge.py, dating.py, merge.py, seed_dir.py, trackers.txt, sign.sh, …), the README and comment templates
   tests/
@@ -312,7 +313,6 @@ $SCRATCH_DIR/                          # one workflow
 $PURGE_DIR/                            # one purge
   d<NN>-<step>.done, log/
   find/ (delete.txt, delete.jsonl, report.txt, summary.json, listing.jsonl.gz)
-  dryrun/ (verified.txt, verified.jsonl)
   deleted.jsonl, index-only-folders.txt
 
 $SEED_DIR/

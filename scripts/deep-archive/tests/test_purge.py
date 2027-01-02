@@ -1,7 +1,8 @@
 """
-Tests for the purge (lib/purge.py and d00-preflight.py to d04-delete.py): what may be deleted (blockers), the plan
+Tests for the purge (lib/purge.py and d00-preflight.py to d03-delete.py): what may be deleted (blockers), the plan
 and the check of a reviewed list (plan_purge, verify_list), reading rclone's dry run, index-only folders, the
-published-torrent check, the step rules, and d03-dryrun and d04-delete against a fake site.
+published-torrent check, the step rules, d01-find and d03-delete against a fake site, and the delete itself with a
+real rclone on a local folder (skipped if rclone isn't installed).
 
 Run from scripts/deep-archive/: python3 -m unittest discover -s tests (or make test-deep-archive).
 """
@@ -13,6 +14,7 @@ import io
 import json
 import os
 import re
+import shutil
 import sys
 import tempfile
 import unittest
@@ -43,8 +45,7 @@ def load_script(name, file):
 
 preflight = load_script("d00_preflight", "d00-preflight.py")
 find = load_script("d01_find", "d01-find.py")
-dryrun = load_script("d03_dryrun", "d03-dryrun.py")
-delete = load_script("d04_delete", "d04-delete.py")
+delete = load_script("d03_delete", "d03-delete.py")
 
 ID = "everef-eve-online-deep-archive-00"
 OLD = int(datetime.datetime(2023, 5, 1, tzinfo=datetime.timezone.utc).timestamp())
@@ -261,13 +262,17 @@ class VerifyListTest(Fixture):
             self.verify(["never/archived.json"])
 
 
-class StaleYearTest(unittest.TestCase):
+class ListYearTest(unittest.TestCase):
     def test_same_year_is_fine(self):
-        purge.check_not_stale_year(2025, datetime.date(2026, 12, 31))
+        purge.check_list_year(2025, datetime.date(2026, 12, 31))
 
     def test_the_new_year_needs_a_new_list(self):
         with self.assertRaises(SystemExit):
-            quietly(purge.check_not_stale_year, 2025, datetime.date(2027, 1, 1))
+            quietly(purge.check_list_year, 2025, datetime.date(2027, 1, 1))
+
+    def test_a_list_keeping_fewer_years_than_the_rule_fails(self):
+        with self.assertRaises(SystemExit):
+            quietly(purge.check_list_year, 2027, datetime.date(2027, 1, 1))
 
     def test_first_kept_year(self):
         self.assertEqual(purge.keep_from_year(datetime.date(2026, 1, 1)), 2025)
@@ -306,11 +311,13 @@ class DryRunLogTest(unittest.TestCase):
                 json.dumps({"level": "notice", "msg": "Skipped delete as --dry-run is set", "object": "a/b.txt",
                             "skipped": "delete"}),
                 json.dumps({"level": "notice", "msg": "Not deleting anything else"}),
+                json.dumps({"level": "error", "msg": "Couldn't delete", "object": "a/c.txt"}),
                 "not json",
             ]
         )
         paths, messages = purge.parse_dry_run_log(text)
-        self.assertEqual((paths, messages), ({"a/b.txt"}, ["Not deleting anything else", "not json"]))
+        self.assertEqual(paths, {"a/b.txt"})
+        self.assertEqual(messages, ["Not deleting anything else", "a/c.txt: Couldn't delete", "not json"])
 
 
 class CheckDryRunTest(unittest.TestCase):
@@ -323,9 +330,11 @@ class CheckDryRunTest(unittest.TestCase):
 
     def test_exact_match(self):
         run = self.run_with(["a/1", "a/2"])
-        args = run.call_args[0][0]
-        self.assertIn("--dry-run", args)
-        self.assertEqual(args[args.index("--max-delete") + 1], "2")
+        self.assertIn("--dry-run", run.call_args[0][0])
+
+    def test_a_folder_listed_twice_still_matches(self):
+        run = self.run_with(["a/1", "a/2", "a/1", "a/2"])
+        self.assertNotIn("--max-delete", run.call_args[0][0])
 
     def test_extra_file_fails(self):
         with self.assertRaises(SystemExit):
@@ -392,11 +401,11 @@ class StepsTest(unittest.TestCase):
     def test_numbers(self):
         self.assertEqual(
             [purge.purge_step_name(s) for s in purge.PURGE_STEPS],
-            ["d00-preflight", "d01-find", "d02-review", "d03-dryrun", "d04-delete"],
+            ["d00-preflight", "d01-find", "d02-review", "d03-delete"],
         )
 
-    def test_review_is_manual_and_dryrun_follows_find(self):
-        self.assertEqual(purge.previous_purge_step("dryrun"), "find")
+    def test_review_is_manual_and_delete_follows_find(self):
+        self.assertEqual(purge.previous_purge_step("delete"), "find")
         self.assertEqual(purge.previous_purge_step("preflight"), None)
 
 
@@ -425,11 +434,11 @@ class PurgeWorkflowTest(Fixture):
         workflow.complete("preflight", {})
         self.begin(workflow, "find")
 
-    def test_dryrun_needs_find_not_the_manual_review(self):
+    def test_delete_needs_find_not_the_manual_review(self):
         workflow = self.workflow()
         workflow.complete("preflight", {})
         workflow.complete("find", {})
-        self.begin(workflow, "dryrun")
+        self.begin(workflow, "delete")
 
     def test_manual_steps_cant_begin(self):
         with self.assertRaises(ValueError):
@@ -443,7 +452,7 @@ class PurgeWorkflowTest(Fixture):
 
 
 class RunTest(Fixture):
-    """d01-find, d03-dryrun and d04-delete end to end against a fake site, with rclone and the torrents patched."""
+    """d01-find and d03-delete end to end against a fake site, with rclone, qBittorrent and the torrents patched."""
 
     def setUp(self):
         super().setUp()
@@ -454,29 +463,25 @@ class RunTest(Fixture):
             "TORRENTS_ENV": os.path.join(self.temp.name, "none"),
         }
         self.deleted = []
-        self.patches = [
+        self.dry_run_extra = []
+        self.dry_run_code = 0
+        self.delete_fails_for = set()
+        self.qbittorrent_problems = []
+        for p in (
             patch.dict(os.environ, self.env),
             patch.object(purge, "lock"),
             patch.object(purge, "print_env_overrides"),
+            patch.object(purge, "start_log"),
             patch.object(purge.seed_dir, "quick_check", self._quick_check),
             patch.object(purge, "check_published", lambda *a: []),
             patch.object(purge, "lsjson", self._lsjson),
-            patch.object(purge, "start_log", lambda *a, **k: None),
-            patch.object(purge, "delete_files", self._delete_files),
-            patch.object(purge, "dry_run", lambda remote, paths: None),
-        ]
-        for p in self.patches:
+            patch.object(purge.subprocess, "run", self._dry_run),
+            patch.object(purge, "rclone_run", self._rclone_run),
+            patch.object(delete, "lsjson", self._lsjson),
+            patch.object(delete, "check_qbittorrent", lambda *a: self.qbittorrent_problems),
+        ):
             p.start()
             self.addCleanup(p.stop)
-        for module, name, replacement in (
-            (dryrun, "dry_run", purge.dry_run),
-            (delete, "dry_run", purge.dry_run),
-            (delete, "delete_files", purge.delete_files),
-            (delete, "lsjson", purge.lsjson),
-        ):
-            patcher = patch.object(module, name, replacement)
-            patcher.start()
-            self.addCleanup(patcher.stop)
 
     def _quick_check(self, seed, torrents_dir):
         return {ID: {"files": {}, "v1_hash": "0" * 40}}, {}, []
@@ -485,15 +490,34 @@ class RunTest(Fixture):
         for path, (size, mtime) in sorted(self.site.items()):
             yield path, size, mtime
 
-    def _delete_files(self, remote, paths):
-        self.deleted += paths
-        for path in paths:
-            del self.site[path]
+    def _listed(self, args):
+        return purge.read_path_list(args[args.index("--files-from-raw") + 1])
 
-    def run_step(self, module, answer=None):
+    def _dry_run(self, args, **kwargs):
+        self.assertIn("--dry-run", args)
+        would = self._listed(args) + self.dry_run_extra
+        stderr = "\n".join(json.dumps({"msg": "x", "object": p, "skipped": "delete"}) for p in would)
+        return type("R", (), {"stderr": stderr, "returncode": self.dry_run_code})()
+
+    def _rclone_run(self, *args, check=True):
+        self.assertEqual(args[0], "delete")
+        listed = self._listed(args)
+        self.assertEqual(args[args.index("--max-delete") + 1], str(len(listed)))
+        for path in listed:
+            if path not in self.delete_fails_for:
+                self.deleted.append(path)
+                del self.site[path]
+        return 1 if self.delete_fails_for else 0
+
+    def run_step(self, module):
         with patch.object(purge, "archived_data_files", lambda torrents: (self.archived, [])):
-            with patch("builtins.input", return_value=answer):
-                quietly(module.main)
+            quietly(module.main)
+
+    def assert_delete_refuses(self):
+        with self.assertRaises(SystemExit):
+            self.run_step(delete)
+        self.assertEqual(self.deleted, [])
+        self.assertIsNone(purge.PurgeWorkflow().read_done("delete"))
 
     def fake_today(self, *modules):
         class FakeDatetime(datetime.datetime):
@@ -540,37 +564,56 @@ class RunTest(Fixture):
         with self.assertRaises(SystemExit):
             self.run_step(find)
 
-    def test_dryrun_then_delete(self):
+    def write_list(self, *paths):
+        with open(os.path.join(self.purge_dir, "find", "delete.txt"), "w", encoding="utf-8") as f:
+            f.writelines(p + "\n" for p in paths)
+
+    def test_delete(self):
         workflow = self.run_find()
-        self.fake_today(dryrun, delete)
-        self.run_step(dryrun)
-        self.assertEqual(self.read("dryrun", "verified.txt").split(), sorted([OLD_FILE, OLD_FILE_2]))
-        self.assertEqual(self.deleted, [])
-        self.run_step(delete, answer="2")
+        self.fake_today(delete)
+        self.run_step(delete)
         self.assertEqual(sorted(self.deleted), sorted([OLD_FILE, OLD_FILE_2]))
         self.assertEqual(sorted(self.site), sorted([LAST_YEAR_FILE, THIS_YEAR_FILE]))
         self.assertEqual(workflow.read_done("delete")["summary"]["deleted_files"], 2)
         self.assertEqual(len(self.read("deleted.jsonl").splitlines()), 2)
 
+    def test_delete_never_asks(self):
+        self.run_find()
+        self.fake_today(delete)
+        with patch("builtins.input", side_effect=AssertionError):
+            self.run_step(delete)
+
     def test_a_trimmed_review_list_is_all_that_goes(self):
         self.run_find()
-        with open(os.path.join(self.purge_dir, "find", "delete.txt"), "w", encoding="utf-8") as f:
-            f.write(OLD_FILE + "\n")
-        self.fake_today(dryrun, delete)
-        self.run_step(dryrun)
-        self.run_step(delete, answer="1")
+        self.write_list(OLD_FILE)
+        self.fake_today(delete)
+        self.run_step(delete)
         self.assertEqual(self.deleted, [OLD_FILE])
 
-    def test_a_recent_file_added_to_the_review_list_stops_the_dry_run(self):
+    def test_one_bad_path_on_the_list_stops_everything(self):
         self.run_find()
-        with open(os.path.join(self.purge_dir, "find", "delete.txt"), "a", encoding="utf-8") as f:
-            f.write(LAST_YEAR_FILE + "\n")
-        self.fake_today(dryrun)
-        with self.assertRaises(SystemExit):
-            self.run_step(dryrun)
-        self.assertFalse(os.path.exists(os.path.join(self.purge_dir, "dryrun")))
+        self.fake_today(delete)
+        self.site["market-orders/history/2023/index.json"] = (10, OLD)
+        self.site["killmails/2010/killmails-2010-01-01.tar.bz2"] = (10, OLD)
+        for bad in (
+            LAST_YEAR_FILE,
+            THIS_YEAR_FILE,
+            "killmails/2010/killmails-2010-01-01.tar.bz2",
+            "market-orders/history/2023/index.json",
+            "market-orders/history/2023",
+            "market-orders/**",
+        ):
+            with self.subTest(bad):
+                self.write_list(OLD_FILE, bad)
+                self.assert_delete_refuses()
 
-    def test_the_new_year_stops_the_dry_run(self):
+    def test_an_empty_list_fails(self):
+        self.run_find()
+        self.write_list()
+        self.fake_today(delete)
+        self.assert_delete_refuses()
+
+    def test_the_new_year_stops_the_delete(self):
         self.run_find()
 
         class NewYear(datetime.datetime):
@@ -578,43 +621,98 @@ class RunTest(Fixture):
             def now(cls, tz=None):
                 return datetime.datetime(2027, 1, 1, tzinfo=tz)
 
-        with patch.object(dryrun.datetime, "datetime", NewYear), self.assertRaises(SystemExit):
-            self.run_step(dryrun)
+        with patch.object(delete.datetime, "datetime", NewYear):
+            self.assert_delete_refuses()
 
-    def test_a_file_changing_before_the_delete_stops_it(self):
+    def test_a_file_changed_since_find_stops_the_delete(self):
         self.run_find()
-        self.fake_today(dryrun, delete)
-        self.run_step(dryrun)
+        self.fake_today(delete)
         self.site[OLD_FILE] = (10, OLD + 100)
-        with self.assertRaises(SystemExit):
-            self.run_step(delete, answer="2")
-        self.assertEqual(self.deleted, [])
+        self.assert_delete_refuses()
 
-    def test_an_edited_verified_list_stops_the_delete(self):
+    def test_a_seed_copy_gone_since_find_stops_the_delete(self):
         self.run_find()
-        self.fake_today(dryrun, delete)
-        self.run_step(dryrun)
-        with open(os.path.join(self.purge_dir, "dryrun", "verified.txt"), "a", encoding="utf-8") as f:
-            f.write(THIS_YEAR_FILE + "\n")
-        with self.assertRaises(SystemExit):
-            self.run_step(delete, answer="3")
-        self.assertEqual(self.deleted, [])
+        self.fake_today(delete)
+        os.remove(os.path.join(self.seed, *OLD_FILE.split("/")))
+        self.assert_delete_refuses()
 
-    def test_a_wrong_confirmation_deletes_nothing(self):
+    def test_qbittorrent_not_seeding_stops_the_delete(self):
         self.run_find()
-        self.fake_today(dryrun, delete)
-        self.run_step(dryrun)
-        with self.assertRaises(SystemExit):
-            self.run_step(delete, answer="yes")
-        self.assertEqual(self.deleted, [])
+        self.fake_today(delete)
+        self.qbittorrent_problems = ["not in qBittorrent"]
+        self.assert_delete_refuses()
 
-    def test_files_already_gone_are_skipped_on_a_rerun(self):
+    def test_a_dry_run_error_stops_the_delete(self):
         self.run_find()
-        self.fake_today(dryrun, delete)
-        self.run_step(dryrun)
-        del self.site[OLD_FILE]
-        self.run_step(delete, answer="1")
+        self.fake_today(delete)
+        self.dry_run_code = 7
+        self.assert_delete_refuses()
+
+    def test_a_dry_run_that_would_delete_more_stops_the_delete(self):
+        self.run_find()
+        self.fake_today(delete)
+        self.dry_run_extra = [LAST_YEAR_FILE]
+        self.assert_delete_refuses()
+
+    def test_an_interrupted_delete_is_finished_by_a_rerun(self):
+        workflow = self.run_find()
+        self.fake_today(delete)
+        self.delete_fails_for = {OLD_FILE}
+        with self.assertRaises(SystemExit):
+            self.run_step(delete)
         self.assertEqual(self.deleted, [OLD_FILE_2])
+        self.assertIsNone(workflow.read_done("delete"))
+        self.delete_fails_for = set()
+        self.run_step(delete)
+        self.assertEqual(self.deleted, [OLD_FILE_2, OLD_FILE])
+        self.assertEqual(workflow.read_done("delete")["summary"]["deleted_files"], 2)
+        self.assertEqual(len(self.read("deleted.jsonl").splitlines()), 2)
+
+
+class CheckSiteTest(unittest.TestCase):
+    def test_only_the_listed_files_are_gone(self):
+        quietly(delete.check_site, {"a/1"}, {"a/1", "a/2"}, {"a/2", "a/new"})
+
+    def test_an_unlisted_file_gone_fails(self):
+        with self.assertRaises(SystemExit):
+            quietly(delete.check_site, {"a/1"}, {"a/1", "a/2"}, set())
+
+    def test_a_listed_file_left_fails(self):
+        with self.assertRaises(SystemExit):
+            quietly(delete.check_site, {"a/1"}, {"a/1", "a/2"}, {"a/1", "a/2"})
+
+
+@unittest.skipUnless(shutil.which("rclone"), "rclone isn't installed")
+class RealRcloneTest(unittest.TestCase):
+    """delete_files with a real rclone, on a local folder in place of the bucket."""
+
+    LISTED = ["a/old.zip", "a/[x]*.zip", "a/# {y}.zip", "b/sp ace?.zip"]
+    OTHERS = ["a/old.zip.extra", "a/xy.zip", "a/index.json", "b/sp aceZ.zip", "b/new.zip", "index.html"]
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.site = temp.name
+        for path in self.LISTED + self.OTHERS:
+            full = os.path.join(self.site, path)
+            os.makedirs(os.path.dirname(full), exist_ok=True)
+            with open(full, "w", encoding="utf-8") as f:
+                f.write("x")
+        env = patch.dict(os.environ, {"RCLONE_CONFIG": "/dev/null", "RCLONE_CONFIG_EVEREF_TYPE": "local"})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def left(self):
+        return sorted(path for path, _size, _mtime in purge.lsjson(f"everef:{self.site}", recursive=True))
+
+    def test_deletes_exactly_the_list(self):
+        quietly(purge.delete_files, f"everef:{self.site}", self.LISTED)
+        self.assertEqual(self.left(), sorted(self.OTHERS))
+
+    def test_a_listed_file_rclone_cant_find_stops_it(self):
+        with self.assertRaises(SystemExit):
+            quietly(purge.delete_files, f"everef:{self.site}", self.LISTED + ["a/missing.zip"])
+        self.assertEqual(self.left(), sorted(self.LISTED + self.OTHERS))
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 """
 dating: how a file on data.everef.net is dated (NOTES.md "Dating"). 01-find selects by it and the purge scripts
-(d01-find, d03-dryrun, d04-delete) decide by it, so both always agree on a file's date.
+(d01-find, d03-delete) decide by it, so both always agree on a file's date.
 """
 
 import datetime

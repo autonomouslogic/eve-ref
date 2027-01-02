@@ -34,8 +34,14 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "lib"))
 import seed_dir  # noqa: E402
-from purge import PurgeWorkflow, archived_data_files, check_published, fail_on, purge_step_name  # noqa: E402
-from qbittorrent import Client, QbittorrentError  # noqa: E402
+from purge import (  # noqa: E402
+    PurgeWorkflow,
+    archived_data_files,
+    check_published,
+    check_qbittorrent,
+    fail_on,
+    purge_step_name,
+)
 from workflow import (  # noqa: E402
     data_remote,
     fail,
@@ -45,8 +51,6 @@ from workflow import (  # noqa: E402
     lock,
     ok,
     print_env_overrides,
-    qbittorrent_save_path,
-    qbittorrent_settings,
     section,
     start_log,
 )
@@ -132,20 +136,6 @@ def check_tools():
     if int(libtorrent.__version__.split(".")[0]) < 2:
         fail(f"libtorrent must be 2.x, found {libtorrent.__version__}")
     print(f"rclone, Docker and libtorrent {libtorrent.__version__} found")
-
-
-def check_qbittorrent(seed, torrents):
-    url, api_key = qbittorrent_settings()
-    try:
-        client = Client(url, api_key)
-        version = client.version()
-    except (QbittorrentError, ValueError) as e:
-        return [f"Can't use qBittorrent's Web API at {url}: {e}"]
-    save_path = qbittorrent_save_path(seed)
-    problems = seed_dir.check_qbittorrent(client, torrents, save_path)
-    if not problems:
-        print(f"{url}: qBittorrent {version}, all {len(torrents)} torrents seeding cleanly, save path {save_path}")
-    return problems
 
 
 if __name__ == "__main__":
