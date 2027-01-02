@@ -46,8 +46,8 @@ def main():
 
     section("qBittorrent")
     url, api_key = qbittorrent_settings()
-    client = Client(url, api_key)
     try:
+        client = Client(url, api_key)
         info = client.info(qbittorrent_id)
     except QbittorrentError as e:
         fail(f"Can't reach qBittorrent at {url}: {e}")
@@ -116,7 +116,6 @@ def main():
             error(f"  {problem}")
         fail(f"{fmt_count(len(inventory_problems))} problems in {workflow.seed_dir} (check-seed-dir.py for more)")
     print(f"{fmt_count(len(torrents))} torrents, {fmt_count(len(disk))} files, all owned, no collisions")
-
 
     workflow.complete(
         STEP,

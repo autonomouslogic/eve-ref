@@ -238,9 +238,9 @@ class PrintDiffTest(unittest.TestCase):
         self.assertIn("+new", out.getvalue())
 
 
-class CheckStatusTest(unittest.TestCase):
+class ContentTypeProblemsTest(unittest.TestCase):
     def problems(self, served, expected="text/plain; charset=utf-8"):
-        return quietly(publish.check_status, 200, {"Content-Type": served}, b"x", "a.txt", expected)
+        return publish.content_type_problems("a.txt", served, expected)
 
     def test_same(self):
         self.assertEqual(self.problems("text/plain; charset=utf-8"), [])

@@ -106,8 +106,8 @@ Waits until qBittorrent has checked all files. This can take a long time.
 - If qBittorrent downloaded data, **stop**. The files on disk don't match the torrent.
 
 ### 09: Publish
-Shows the change to the feed. The only difference must be the new torrent. The final check can take a few minutes while
-Cloudflare still serves the old feed.
+Shows the change to the feed. The only difference must be the new torrent. The final check can take a few minutes. If it
+says that Cloudflare still serves the old feed, that's normal.
 
 ### 10: Update the docs
 Add a row to the end of the "Published Torrents" table in `docs/src/datasets/deep-archive.md`. The publish step prints

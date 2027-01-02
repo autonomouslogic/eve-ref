@@ -13,6 +13,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "lib"))
+from fakes import BROKEN_ANSWERS, RawServer  # noqa: E402
 from trackers import GOOD_TRACKERS, check_tracker, check_trackers, load_good_trackers  # noqa: E402
 
 TIMEOUT = 0.5  # short, so a non-responding test doesn't slow the suite down
@@ -111,6 +112,15 @@ class CheckHttpTrackerTest(unittest.TestCase):
     def test_non_bencoded_response_fails(self):
         result, _ = self.check(body=b"<html>hello</html>")
         self.assertEqual(result, (False, "response isn't a bencoded dictionary"))
+
+    def test_broken_answers_fail(self):
+        for name in ("no answer", "connection closed", "not HTTP"):
+            with self.subTest(name):
+                server = RawServer(BROKEN_ANSWERS[name])
+                self.addCleanup(server.close)
+                ok, reason = check_tracker(server.url + "/announce", timeout=TIMEOUT)
+                self.assertFalse(ok)
+                self.assertTrue(reason)
 
     def test_nothing_listening_fails(self):
         tracker = FakeHttpTracker()

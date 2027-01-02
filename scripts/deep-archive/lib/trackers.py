@@ -2,6 +2,7 @@
 The trackers for new torrents (lib/trackers.txt, NOTES.md "Trackers"), and a check that they answer.
 """
 
+import http.client
 import os
 import secrets
 import socket
@@ -94,7 +95,7 @@ def check_http_tracker(url, timeout):
             body = response.read(HTTP_MAX_RESPONSE)
     except urllib.error.HTTPError as e:
         return False, f"HTTP {e.code}"
-    except (OSError, ValueError) as e:
+    except (OSError, ValueError, http.client.HTTPException) as e:
         return False, str(e) or type(e).__name__
     if not body.startswith(b"d"):
         return False, "response isn't a bencoded dictionary"

@@ -358,7 +358,7 @@ def check_qbittorrent(seed, torrents):
     try:
         client = Client(url, api_key)
         version = client.version()
-    except (QbittorrentError, ValueError) as e:
+    except QbittorrentError as e:
         return [f"Can't use qBittorrent's Web API at {url}: {e}"]
     save_path = qbittorrent_save_path(seed)
     problems = seed_dir.check_qbittorrent(client, torrents, save_path)

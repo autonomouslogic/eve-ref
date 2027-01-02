@@ -6,12 +6,14 @@ Step 09 of the torrent workflow: uploads the torrent to deep-archive/ and update
    file. Files from an earlier attempt are skipped if they are identical.
 2. Builds the feed again from all published torrents, and shows the change. The old feed is saved in
    SCRATCH_DIR/feed-backup/.
-3. Checks what data.everef.net serves. It tries again for some minutes, because Cloudflare can still have the old feed.
+3. Checks what data.everef.net serves. It tries again for some minutes if a file isn't served yet. If Cloudflare still
+   has the old feed, the new one in the bucket is enough.
 4. Prints the values for the docs page.
 """
 
 import datetime
 import difflib
+import http.client
 import json
 import os
 import shutil
@@ -61,12 +63,10 @@ UPLOADS = (
 )
 
 
-def source_path(workflow, name):
-    return os.path.join(workflow.scratch_dir, name)
+FEED_NAME = "everef-eve-online-deep-archive.xml"
+FEED_CONTENT_TYPE = "application/rss+xml"
 
-
-# Long enough for the old feed to expire in Cloudflare.
-CHECK_TIMEOUT = FEED_CACHE_MAX_AGE_SECONDS + 60
+CHECK_TIMEOUT = 180  # seconds for a new file to show up
 CHECK_INTERVAL = 15  # seconds
 
 
@@ -115,6 +115,10 @@ def main():
     ok(f"Publish OK for {torrent_id}")
 
 
+def source_path(workflow, name):
+    return os.path.join(workflow.scratch_dir, name)
+
+
 def upload_torrent(workflow, torrent_id, deep_archive):
     """Uploads the files that aren't published yet. Returns their remote paths."""
     section("Torrent and file list: targets")
@@ -129,7 +133,7 @@ def upload_torrent(workflow, torrent_id, deep_archive):
         if is_published(remote_path):
             with open(local, "rb") as f:
                 local_bytes = f.read()
-            if rclone_cat_bytes(remote_path) != local_bytes:
+            if read_remote(remote_path) != local_bytes:
                 fail(f"Already published with different content, never overwritten: {remote_path}")
             print("  already published by an earlier attempt, identical: skipped")
             continue
@@ -159,10 +163,13 @@ def is_published(remote_path):
     return any(entry["Name"] == name for entry in json.loads(result.stdout))
 
 
-def rclone_cat_bytes(remote_path):
+def read_remote(remote_path):
+    """The content of a file in the bucket, without Cloudflare."""
+    print(f"rclone cat {remote_path}")
     result = subprocess.run(["rclone", "cat", remote_path], capture_output=True)
     if result.returncode != 0:
-        fail(f"rclone cat {remote_path} failed: exit code {result.returncode}")
+        lines = [line for line in result.stderr.decode(errors="replace").splitlines() if line.strip()]
+        fail(f"rclone cat {remote_path} failed: {lines[-1] if lines else f'exit code {result.returncode}'}")
     return result.stdout
 
 
@@ -188,22 +195,22 @@ def publish_feed(workflow, torrent_id, deep_archive):
     own_entry = next(e for e in entries if e["id"] == torrent_id)
     feed_xml = build_feed(entries)
 
-    section("Feed: diff of everef-eve-online-deep-archive.xml")
-    old_xml = fetch_existing(deep_archive, "everef-eve-online-deep-archive.xml")
-    print_diff(old_xml, feed_xml, "everef-eve-online-deep-archive.xml")
+    section(f"Feed: diff of {FEED_NAME}")
+    old_xml = fetch_existing(deep_archive, FEED_NAME)
+    print_diff(old_xml, feed_xml, FEED_NAME)
 
     section("Feed: backup")
     feed_backup = backup_feed(workflow.scratch_dir, old_xml)
 
     section("Feed: uploading")
-    upload_text(workflow.scratch_dir, deep_archive, "everef-eve-online-deep-archive.xml", feed_xml, "application/rss+xml")
+    upload_text(workflow.scratch_dir, deep_archive, FEED_NAME, feed_xml, FEED_CONTENT_TYPE)
     return len(entries), feed_backup, own_entry
 
 
 def backup_feed(scratch_dir, old_xml):
     """Saves the published feed. Returns the path, or None if there's no feed yet."""
     if old_xml is None:
-        print("No everef-eve-online-deep-archive.xml published yet: nothing to back up")
+        print(f"No {FEED_NAME} published yet: nothing to back up")
         return None
     backup_dir = os.path.join(scratch_dir, "feed-backup")
     os.makedirs(backup_dir, exist_ok=True)
@@ -211,7 +218,7 @@ def backup_feed(scratch_dir, old_xml):
     path = os.path.join(backup_dir, f"feed-{stamp}.xml")
     with open(path, "w", encoding="utf-8") as f:
         f.write(old_xml)
-    print(f"Saved the published everef-eve-online-deep-archive.xml to {path}")
+    print(f"Saved the published {FEED_NAME} to {path}")
     return path
 
 
@@ -259,8 +266,12 @@ def read_torrent(deep_archive, tmp_dir, name):
     }
 
 
-def torrent_url(torrent_id, name):
-    return f"{DATA_BASE_URL.rstrip('/')}/{DEEP_ARCHIVE_DIR}/{torrent_id}.{name}"
+def site_url(name):
+    return f"{DATA_BASE_URL.rstrip('/')}/{DEEP_ARCHIVE_DIR}/{name}"
+
+
+def torrent_url(torrent_id, suffix):
+    return site_url(f"{torrent_id}.{suffix}")
 
 
 def feed_description(torrent_id):
@@ -346,36 +357,14 @@ def upload_text(scratch_dir, deep_archive, name, text, content_type):
 
 
 def check_published(workflow, torrent_id, v1_hash, deep_archive):
-    """
-    Checks the published files over HTTPS until they're right or CHECK_TIMEOUT is over. If only the feed is wrong, it
-    reads the feed from the bucket. A correct feed there means that Cloudflare still has the old one, which isn't a
-    failure.
-    """
+    """Checks the published files over HTTPS until they're right or CHECK_TIMEOUT is over."""
     section("Checking what data.everef.net serves")
-    base = DATA_BASE_URL.rstrip("/") + f"/{DEEP_ARCHIVE_DIR}"
     deadline = time.monotonic() + CHECK_TIMEOUT
     while True:
         problems = []
         for name_fmt, content_type in UPLOADS:
-            name = name_fmt.format(id=torrent_id)
-            problems += check_file(f"{base}/{name}", source_path(workflow, name), content_type)
-        feed_url = f"{base}/everef-eve-online-deep-archive.xml"
-        try:
-            status, headers, body = fetch(feed_url)
-        except urllib.error.URLError as e:
-            feed_problems = [f"everef-eve-online-deep-archive.xml: {e.reason}"]
-        else:
-            feed_problems = check_status(status, headers, body, "everef-eve-online-deep-archive.xml", "application/rss+xml")
-            if body:
-                feed_problems += check_feed_item(body, torrent_id, v1_hash)
-        if feed_problems:
-            warning(f"{feed_url}: {feed_problems[0]}; checking the bucket directly instead")
-            bucket_body = fetch_from_bucket(join(deep_archive, "everef-eve-online-deep-archive.xml"))
-            bucket_problems = check_feed_item(bucket_body, torrent_id, v1_hash) if bucket_body else feed_problems
-            if bucket_problems:
-                problems += bucket_problems
-            else:
-                print("Feed is correct in the bucket; Cloudflare is still serving a stale cached copy")
+            problems += check_file(source_path(workflow, name_fmt.format(id=torrent_id)), content_type)
+        problems += check_feed(torrent_id, v1_hash, deep_archive)
         if not problems:
             print("All published files are served as published")
             return
@@ -383,28 +372,55 @@ def check_published(workflow, torrent_id, v1_hash, deep_archive):
             for problem in problems:
                 error(f"  {problem}")
             fail(f"{len(problems)} problems with what data.everef.net serves, after {CHECK_TIMEOUT}s")
-        warning(f"{len(problems)} problems, e.g. {problems[0]}; retrying in {CHECK_INTERVAL}s (Cloudflare cache)")
+        warning(f"{len(problems)} problems, e.g. {problems[0]}; retrying in {CHECK_INTERVAL}s")
         time.sleep(CHECK_INTERVAL)
 
 
-def fetch(url):
-    """Raises URLError if the request itself fails. An HTTP error status is returned."""
+def check_file(local_path, content_type):
+    with open(local_path, "rb") as f:
+        local_bytes = f.read()
+    name = os.path.basename(local_path)
+    body, problems = fetch(name, content_type)
+    if not problems and body != local_bytes:
+        return [f"{name}: served bytes don't match {local_path} ({len(body)} vs {len(local_bytes)} bytes)"]
+    return problems
+
+
+def check_feed(torrent_id, v1_hash, deep_archive):
+    """An old feed isn't a problem if the bucket has the new one, because Cloudflare replaces it in some minutes."""
+    body, problems = fetch(FEED_NAME, FEED_CONTENT_TYPE)
+    if problems:
+        return problems
+    problems = check_feed_item(body, torrent_id, v1_hash)
+    if not problems:
+        return []
+    warning(f"{problems[0]}; checking the bucket directly instead")
+    problems = check_feed_item(read_remote(join(deep_archive, FEED_NAME)), torrent_id, v1_hash)
+    if not problems:
+        print("Feed is correct in the bucket; Cloudflare is still serving a stale cached copy")
+    return problems
+
+
+def fetch(name, expected_content_type):
+    """Returns (content, problems) for a file in deep-archive/ on the site."""
+    url = site_url(name)
     print(f"GET {url}")
     try:
         with urllib.request.urlopen(url, timeout=60) as response:
-            return response.status, response.headers, response.read()
+            content_type = response.headers.get("Content-Type") or ""
+            body = response.read()
     except urllib.error.HTTPError as e:
-        return e.code, e.headers, None
-
-
-def check_status(status, headers, body, name, expected_content_type):
-    if status != 200:
-        return [f"{name}: HTTP {status}"]
-    content_type = (headers.get("Content-Type") or "").strip()
+        return None, [f"{name}: HTTP {e.code}"]
+    except (OSError, http.client.HTTPException) as e:
+        return None, [f"{name}: {getattr(e, 'reason', e)}"]
     print(f"  200 {content_type}, {len(body)} bytes")
-    if media_type(content_type) != media_type(expected_content_type):
-        return [f"{name}: Content-Type {content_type!r}, expected {expected_content_type!r}"]
-    return []
+    return body, content_type_problems(name, content_type, expected_content_type)
+
+
+def content_type_problems(name, served, expected):
+    if media_type(served) == media_type(expected):
+        return []
+    return [f"{name}: Content-Type {served!r}, expected {expected!r}"]
 
 
 def media_type(content_type):
@@ -417,41 +433,14 @@ def media_type(content_type):
     return main.strip().lower(), parsed
 
 
-def fetch_from_bucket(remote_path):
-    """Reads a file from the bucket, without Cloudflare."""
-    print(f"rclone cat {remote_path}")
-    try:
-        result = subprocess.run(["rclone", "cat", remote_path], capture_output=True)
-    except FileNotFoundError:
-        fail("rclone is not installed")
-    if result.returncode != 0:
-        lines = [line for line in result.stderr.decode(errors="replace").splitlines() if line.strip()]
-        fail(f"rclone cat {remote_path} failed: {lines[-1] if lines else f'exit code {result.returncode}'}")
-    return result.stdout
-
-
-def check_file(url, local_path, expected_content_type):
-    with open(local_path, "rb") as f:
-        local_bytes = f.read()
-    try:
-        status, headers, body = fetch(url)
-    except urllib.error.URLError as e:
-        fail(f"{url}: {e.reason}")
-    name = url.rsplit("/", 1)[-1]
-    problems = check_status(status, headers, body, name, expected_content_type)
-    if body is not None and body != local_bytes:
-        problems.append(f"{name}: served bytes don't match {local_path} ({len(body)} vs {len(local_bytes)} bytes)")
-    return problems
-
-
 def check_feed_item(body, torrent_id, v1_hash):
     try:
         root = ET.fromstring(body)
     except ET.ParseError as e:
-        return [f"everef-eve-online-deep-archive.xml: not valid XML: {e}"]
+        return [f"{FEED_NAME}: not valid XML: {e}"]
     guids = {item.findtext("guid") for item in root.iter("item")}
     if v1_hash not in guids:
-        return [f"everef-eve-online-deep-archive.xml: no <item> with guid {v1_hash} ({torrent_id})"]
+        return [f"{FEED_NAME}: no <item> with guid {v1_hash} ({torrent_id})"]
     print(f"  <item> with guid {v1_hash} found")
     return []
 

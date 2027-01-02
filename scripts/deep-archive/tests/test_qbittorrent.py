@@ -11,6 +11,7 @@ from unittest.mock import patch
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "lib"))
 import qbittorrent  # noqa: E402
+from fakes import BROKEN_ANSWERS, RawServer  # noqa: E402
 
 
 class ClientAuthTest(unittest.TestCase):
@@ -79,6 +80,36 @@ class AddTorrentTest(unittest.TestCase):
     def test_fails_text(self):
         with self.assertRaises(qbittorrent.QbittorrentError):
             self.add(b"Fails.")
+
+
+class ErrorTest(unittest.TestCase):
+    """Every failure must be a QbittorrentError, because the steps only expect that."""
+
+    def assert_fails(self, url):
+        with patch.object(qbittorrent, "TIMEOUT", 0.2), self.assertRaises(qbittorrent.QbittorrentError):
+            qbittorrent.Client(url, "qbt_key").info("abc")
+
+    def test_broken_answers(self):
+        answers = {**BROKEN_ANSWERS, "not JSON": b"HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\n<html>"}
+        for name, answer in answers.items():
+            with self.subTest(name):
+                server = RawServer(answer)
+                self.addCleanup(server.close)
+                self.assert_fails(server.url)
+
+    def test_http_error(self):
+        server = RawServer(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 9\r\n\r\nForbidden")
+        self.addCleanup(server.close)
+        with self.assertRaisesRegex(qbittorrent.QbittorrentError, "HTTP 403 Forbidden"):
+            qbittorrent.Client(server.url, "qbt_key").version()
+
+    def test_nothing_listens(self):
+        server = RawServer(b"")
+        server.close()
+        self.assert_fails(server.url)
+
+    def test_invalid_port(self):
+        self.assert_fails("http://localhost:80a")
 
 
 class SetSuperSeedingTest(unittest.TestCase):

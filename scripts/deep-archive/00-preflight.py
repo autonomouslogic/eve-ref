@@ -229,14 +229,14 @@ def check_qbittorrent(checks, seed):
         client = Client(url, api_key)
         version = client.version()
         build = client.build_info()
-    except (QbittorrentError, ValueError) as e:
+    except QbittorrentError as e:
         checks.fail(f"Can't use qBittorrent's Web API at {url}: {e}")
         return
     libtorrent = str(build.get("libtorrent", ""))
     print(f"{url}: qBittorrent {version}, libtorrent {libtorrent}")
     parsed = parse_version(libtorrent)
     if not parsed or parsed[0] < 2:
-        checks.fail(f"qBittorrent must run libtorrent 2.x to seed hybrid v1+v2 torrents, found {libtorrent!r}")
+        checks.fail(f"qBittorrent must run libtorrent 2.x, found {libtorrent!r}")
     elif parsed < MIN_LIBTORRENT_VERSION:
         warning(
             f"qBittorrent's libtorrent {libtorrent} is older than "

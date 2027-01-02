@@ -4,14 +4,17 @@ A small client for the qBittorrent Web API (https://github.com/qbittorrent/qBitt
 It can't delete or stop a torrent. Never add that. After a purge, SEED_DIR has the only copy of the archived data.
 """
 
+import http.client
 import json
 import urllib.error
 import urllib.parse
 import urllib.request
 
+TIMEOUT = 60  # seconds
+
 
 class QbittorrentError(Exception):
-    pass
+    """Any failure to talk to qBittorrent. The client raises nothing else."""
 
 
 def torrent_id(v1_hash, v2_hash):
@@ -52,7 +55,10 @@ def without_default_port(url):
 class Client:
     def __init__(self, url, api_key):
         """An empty api_key sends no authentication, for a Web API that doesn't need it."""
-        self.url = without_default_port(url)
+        try:
+            self.url = without_default_port(url)
+        except ValueError as e:
+            raise QbittorrentError(f"{url} isn't a valid URL: {e}")
         self._auth_headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
 
     def _request(self, method, path, data=None, params=None, headers=None):
@@ -62,18 +68,25 @@ class Client:
         headers = {**self._auth_headers, **(headers or {})}
         request = urllib.request.Request(url, data=data, method=method, headers=headers)
         try:
-            with urllib.request.urlopen(request, timeout=60) as response:
+            with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
                 return response.read().decode("utf-8", errors="replace")
         except urllib.error.HTTPError as e:
             raise QbittorrentError(f"{method} {path} failed: HTTP {e.code} {e.read().decode(errors='replace')}")
-        except urllib.error.URLError as e:
-            raise QbittorrentError(f"{method} {path} failed: {e.reason}")
+        except (OSError, http.client.HTTPException) as e:
+            raise QbittorrentError(f"{method} {path} failed: {getattr(e, 'reason', e)}")
+
+    def _get_json(self, path, **params):
+        text = self._request("GET", path, params=params)
+        try:
+            return json.loads(text)
+        except ValueError:
+            raise QbittorrentError(f"GET {path} didn't return JSON: {text[:100]!r}")
 
     def version(self):
         return self._request("GET", "/api/v2/app/version")
 
     def build_info(self):
-        return json.loads(self._request("GET", "/api/v2/app/buildInfo"))
+        return self._get_json("/api/v2/app/buildInfo")
 
     def add_torrent_file(self, torrent_path, save_path, content_layout, category=None):
         """
@@ -105,17 +118,14 @@ class Client:
 
     def info(self, info_hash):
         """The torrent's info, or None if it isn't in qBittorrent."""
-        text = self._request("GET", "/api/v2/torrents/info", params={"hashes": info_hash})
-        torrents = json.loads(text)
+        torrents = self._get_json("/api/v2/torrents/info", hashes=info_hash)
         return torrents[0] if torrents else None
 
     def trackers(self, info_hash):
-        text = self._request("GET", "/api/v2/torrents/trackers", params={"hash": info_hash})
-        return json.loads(text)
+        return self._get_json("/api/v2/torrents/trackers", hash=info_hash)
 
     def files(self, info_hash):
-        text = self._request("GET", "/api/v2/torrents/files", params={"hash": info_hash})
-        return json.loads(text)
+        return self._get_json("/api/v2/torrents/files", hash=info_hash)
 
     def recheck(self, info_hash):
         self._request("POST", "/api/v2/torrents/recheck", data=urllib.parse.urlencode({"hashes": info_hash}).encode())
