@@ -1,5 +1,7 @@
 <script setup lang="ts">
+import {onMounted, ref} from "vue";
 import refdataApi from "~/refdata";
+import {type DogmaAttribute} from "~/refdata-openapi";
 import CardWrapper from "~/components/cards/CardWrapper.vue";
 import CardsContainer from "~/components/cards/CardsContainer.vue";
 import DogmaAttributeLink from "~/components/helpers/DogmaAttributeLink.vue";
@@ -12,13 +14,17 @@ const {locale} = useI18n();
 
 const unitId = getIntRouteParam(route, "unitId");
 const unit = await refdataApi.getUnit({unitId});
-const attributeIds = await refdataApi.getAllDogmaAttributes();
-const attributes = await Promise.all(attributeIds.map((attributeId) => refdataApi.getDogmaAttribute({attributeId})));
-const usingAttributes = attributesUsingUnit(attributes, unitId);
+const usingAttributes = ref<DogmaAttribute[]>();
 const displayFormula = displayFormulaFor(unitId);
 
 useHead({
 	title: unit.displayName || tr(unit.name, locale.value) || `Unit ${unitId}`
+});
+
+onMounted(async () => {
+	const attributeIds = await refdataApi.getAllDogmaAttributes();
+	const attributes = await Promise.all(attributeIds.map((attributeId) => refdataApi.getDogmaAttribute({attributeId})));
+	usingAttributes.value = attributesUsingUnit(attributes, unitId);
 });
 </script>
 
@@ -41,7 +47,8 @@ useHead({
 		</CardsContainer>
 
 		<h2 class="mt-6 mb-3">Attributes using this unit</h2>
-		<p v-if="usingAttributes.length === 0">No dogma attributes use this unit.</p>
+		<p v-if="usingAttributes === undefined">Loading attributes...</p>
+		<p v-else-if="usingAttributes.length === 0">No dogma attributes use this unit.</p>
 		<table v-else class="standard-table">
 			<thead>
 				<tr>
