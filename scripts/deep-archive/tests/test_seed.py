@@ -1,10 +1,5 @@
 """
-Tests for 07-seed.py: copying the signed torrent into SEED_DIR/.torrents/ (copy_torrent_files), reading a torrent's
-own files back from its raw bencoded info dict (read_torrent_entries), checking its name and info-hash against
-05-make-torrent's (check_torrent_identity), the merge plan cache (load_or_build_plan), and the no-subfolder read-back
-check (check_no_subfolder).
-
-Run from scripts/deep-archive/: python3 -m unittest discover -s tests (or make test-deep-archive).
+Tests for 07-seed.py. Some of them make a small real torrent and need libtorrent.
 """
 
 import contextlib
@@ -75,12 +70,12 @@ class CopyTorrentFilesTest(unittest.TestCase):
 
 @unittest.skipUnless(LIBTORRENT, "libtorrent Python bindings aren't installed")
 class RealTorrentTestCase(unittest.TestCase):
-    """Builds a tiny real v1-only torrent with modification times, the same way 05-make-torrent does."""
+    """Makes a small v1 torrent with modification times."""
 
     TORRENT_ID = "everef-eve-online-deep-archive-01"
 
     def build_torrent(self, files):
-        """files: {path: (size, mtime)}. Writes the content under self.content_dir and returns the .torrent path."""
+        """Writes the files and returns the path of the .torrent. files is {path: (size, modification time)}."""
         self.tmp = tempfile.TemporaryDirectory()
         self.content_dir = os.path.join(self.tmp.name, self.TORRENT_ID)
         fs = lt.file_storage()
@@ -109,10 +104,9 @@ class ReadTorrentEntriesTest(RealTorrentTestCase):
         torrent_path = self.build_torrent(
             {"a/b.csv": (10, MTIME), f"{self.TORRENT_ID}-README.md": (5, MTIME + 1)}
         )
-        entries = seed.read_torrent_entries(torrent_path)
-        self.assertEqual(
-            sorted(entries), sorted([("a/b.csv", 10, MTIME), (f"{self.TORRENT_ID}-README.md", 5, MTIME + 1)])
-        )
+        name, files = seed.seed_dir.read_torrent_entries(torrent_path)
+        self.assertEqual(name, self.TORRENT_ID)
+        self.assertEqual(files, {"a/b.csv": (10, MTIME), f"{self.TORRENT_ID}-README.md": (5, MTIME + 1)})
 
 
 class CheckTorrentIdentityTest(RealTorrentTestCase):
@@ -151,10 +145,10 @@ class LoadOrBuildPlanTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             plan_path = os.path.join(tmp, "merge-plan.json")
             saved = [{"path": "a.csv", "size": 1, "mtime": MTIME, "staging": "/gone", "target": "/also-gone",
-                      "dev": 1, "ino": 2}]
+                      "ino": 2}]
             with open(plan_path, "w", encoding="utf-8") as f:
                 json.dump(saved, f)
-            # content_dir doesn't exist: if this tried to rebuild, build_plan would fail on the missing staging file.
+            # content_dir doesn't exist, so building a new plan would fail.
             plan = seed.load_or_build_plan(plan_path, "/nonexistent", "/nonexistent", [("a.csv", 1, MTIME)])
             self.assertEqual(plan, saved)
 

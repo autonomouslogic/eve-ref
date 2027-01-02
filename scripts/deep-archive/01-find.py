@@ -1,87 +1,20 @@
 #!/usr/bin/env python3
 """
-find: a step of the EVE Ref Deep Archive workflow. Selects the files for the torrent: the oldest files on
-data.everef.net that aren't archived yet, by date (see Dates below), up to the last date that keeps the torrent as big
-as the size limits allow.
+Step 01 of the torrent workflow: selects the files for the next torrent.
 
-DRAFT. Lists the data site's bucket on B2 with rclone (DATA_BUCKET, see lib/workflow.py). Read-only: it only lists
-files and reads published file lists.
+Lists the whole bucket and selects the oldest files that no torrent holds yet, up to the size limits in lib/workflow.py.
+A file's date comes from its modification time and its name (lib/dating.py). It only reads the bucket.
 
-    01-find.py
+Writes to SCRATCH_DIR/find/:
+    files.jsonl        the selection, with size, modification time and date
+    files.txt          the paths only
+    listing.jsonl.gz   the full bucket listing
+    report.txt         the report to review
+    summary.json       the same as JSON
+    find.log           samples of files that need a look
 
-Needs 00-preflight's completion file, and refuses to run twice (lib/workflow.py).
-
-How the cutoff is chosen:
-1. List the entire bucket, with each file's size and modification time (rclone's ModTime: on B2, the upload time).
-2. Drop what is never archived (see Skipped below), and files an earlier torrent already holds (see Earlier
-   torrents below). Set index.json files aside: they're never selected (see index.json below), but every folder's is
-   recorded for the index snapshot (NOTES.md "Index snapshot").
-3. Drop files dated after the newest allowed date (MIN_AGE_DAYS before today, only a safety margin against files
-   still being uploaded). The rest are candidates.
-4. Group the candidates by date and add them oldest first (lib/workflow.py has the limits):
-   - MAX_TORRENT_BYTES is hard: the first date that takes the .torrent estimate (lib/torrent_size.py) over it is
-     left out, and the cutoff is the day before.
-   - MAX_BYTES is soft: the first date that takes the data to it or over is the cutoff. The torrent can be over it.
-   If neither is reached, the cutoff is the newest allowed date.
-5. Select every candidate dated on or before the cutoff.
-6. Abort if the selection holds less than MIN_BYTES (lib/workflow.py) -- unless the cutoff was reached because the
-   .torrent estimate hit MAX_TORRENT_BYTES (min_bytes_reached): that's the size limit working as intended, a lot of
-   small files reaching it well under MIN_BYTES, not a sign there isn't enough data yet.
-7. Check the selection doesn't collide with anything already archived or already in SEED_DIR, once laid out in one
-   merged folder tree without the torrent's own root folder (merge_conflicts, NOTES.md "No path in two torrents"):
-   exact duplicates (already_archived, above), paths that are the same once case-folded and Unicode-normalised, and
-   a path that is also a folder of another path. Any of these aborts the step, listing every one.
-
-Dates: a file's date is the earliest of:
-- its modification date (UTC);
-- any ISO date (YYYY-MM-DD) in its file name;
-- 31 December of any year (a 4-digit number from FIRST_YEAR on) in its file name.
-Only the file name counts, not the folders. A 4-digit ID in a name looks like a year and dates the file too early;
-the report counts the files dated each way, and find.log lists samples.
-
-index.json: never selected, and never counted towards any size limit -- DataIndex rewrites every index.json on
-every run regardless of the underlying data, so its size and date say nothing about the archived data, and the same
-folder's index.json would otherwise end up in more than one torrent's file list over time, breaking "no path in two
-torrents" (NOTES.md "No path in two torrents"). Instead, the index.json of every folder that directly holds a
-selected file is written to find/indexes.jsonl, for 03-load to snapshot into the torrent's <ID>-index.tar.xz root
-file (NOTES.md "Index snapshot"). Only the folder's own index.json; parent folders' aren't added.
-
-Earlier torrents: a path listed in a published deep-archive/<ID>.txt, or in a <ID>.torrent in SEED_DIR/.torrents/
-(made here, maybe not published yet), is never a candidate again -- it's already archived. Archiving doesn't remove
-anything from the site (deletion is a separate process, NOTES.md "Steps 12 onwards"), so such paths being still on
-the site is normal: they're skipped, and the first few are printed.
-
-Torrent ID: sequential (everef-eve-online-deep-archive-NN, two digits), chosen by 00-preflight (the
-completion file find needs) rather than from the cutoff date. The torrent holds everything not yet archived that
-was dated on or before the cutoff this run chose, picked fresh from this run's own candidates -- not from any
-earlier torrent's cutoff. Writes, in SCRATCH_DIR:
-
-    find/
-      files.jsonl          the selection: one file per line: path, size, last_modified, date, dated_by, url
-      files.txt            the selection's paths only, sorted, one per line (same format as the published <ID>.txt):
-                            for reviewing the selection by eye, and 03-load's rclone --files-from-raw list
-      indexes.jsonl        the index.json snapshot list, same fields, for 03-load
-      listing.jsonl.gz     the full bucket listing the selection was made from
-      report.txt           the printed report
-      summary.json         everything in the report, machine-readable
-      find.log             details: flagged files and folders
-    01-find.done           completion file, with the torrent ID
-
-The torrent's staging folder, SEED_DIR/.staging/<ID>/, must not exist yet, and none of the selection's paths may
-already exist under SEED_DIR. find doesn't create the staging folder; load does.
-
-Skipped:
-- index.json and index.html files (index.json is snapshotted with its folder, see above);
-- paths matching a TORRENT_EXCLUDE pattern and no TORRENT_INCLUDE pattern (lib/workflow.py torrent_excluded), e.g.
-  the daily files of rolled-up datasets (<dataset>/history/<year>/);
-- *-latest.* files, hidden files, files at the root of the site;
-- files an earlier torrent already holds (see Earlier torrents above).
-
-Environment (or torrents.env, see lib/workflow.py):
-    SCRATCH_DIR, SEED_DIR
-    DATA_BUCKET, RCLONE_CONFIG_EVEREF_ACCOUNT, RCLONE_CONFIG_EVEREF_KEY   the bucket and B2 key (lib/workflow.py)
-
-Needs rclone.
+Aborts without writing if there isn't enough data, or if a selected path collides with an archived one (NOTES.md "No
+path in two torrents").
 """
 import argparse
 import datetime
@@ -98,6 +31,7 @@ from collections import defaultdict
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "lib"))
 import seed_dir  # noqa: E402
+from dating import file_date, file_name  # noqa: E402
 from torrent_size import TorrentSize  # noqa: E402
 from workflow import (  # noqa: E402
     DATA_BASE_URL,
@@ -109,7 +43,6 @@ from workflow import (  # noqa: E402
     PIECE_SIZE,
     YEAR_DIR_RE,
     TORRENT_EXCLUDE,
-    TORRENT_ID_PREFIX,
     TORRENT_ID_RE,
     TORRENT_INCLUDE,
     TORRENTS_DIR_NAME,
@@ -123,6 +56,7 @@ from workflow import (  # noqa: E402
     fmt_count,
     fmt_duration,
     fmt_size,
+    folder_of,
     iso,
     join,
     lsjson,
@@ -131,6 +65,7 @@ from workflow import (  # noqa: E402
     rclone,
     section,
     torrent_excluded,
+    write_text,
 )
 
 STEP = "find"
@@ -138,13 +73,8 @@ STEP = "find"
 INDEX_JSON = "index.json"
 IGNORED_NAMES = {"index.html"}
 LATEST_RE = re.compile(r"-latest\.")
-NAME_DATE_RE = re.compile(r"(?<![0-9])([0-9]{4})-([0-9]{2})-([0-9]{2})(?![0-9])")
-NAME_YEAR_RE = re.compile(r"(?<![0-9])([0-9]{4})(?![0-9])")
-# Earlier numbers in a file name aren't years: EVE Online was released in 2003.
-FIRST_YEAR = 2003
 
-# Limits a .torrent should stay within (NOTES.md "Torrent size"), checked against the estimate: libtorrent's
-# defaults, from its documentation. qBittorrent's own defaults are higher.
+# The default limits of libtorrent. Those of qBittorrent are higher.
 LIMITS = [
     ("libtorrent .torrent size (max_buffer_size)", "bytes", 10_000_000),
     ("libtorrent decode tokens (max_decode_tokens)", "tokens", 3_000_000),
@@ -158,11 +88,9 @@ LIMIT_NAMES = {
     "bytes": "reached the data size limit: last date taken",
 }
 
+
 class Obj:
-    """
-    One file in the bucket. path is relative to the site root; mtime is a POSIX timestamp. date is what the file is
-    selected by, and dated_by where it came from (file_date).
-    """
+    """One file in the bucket. The selection uses date. dated_by tells where the date came from."""
 
     __slots__ = ("path", "size", "mtime", "date", "dated_by")
 
@@ -175,27 +103,6 @@ class Obj:
     @property
     def modified(self):
         return datetime.datetime.fromtimestamp(self.mtime, datetime.timezone.utc).date()
-
-
-def file_date(path, modified):
-    """
-    (date, dated_by): the earliest of the modification date ("modified"), any ISO date in the file name ("name date"),
-    and 31 December of any year in the file name ("name year"). On a tie, the first of those.
-    """
-    name = file_name(path)
-    dates = [(modified, "modified")]
-    for match in NAME_DATE_RE.finditer(name):
-        try:
-            date = datetime.date(int(match[1]), int(match[2]), int(match[3]))
-        except ValueError:
-            continue
-        if date.year >= FIRST_YEAR:
-            dates.append((date, "name date"))
-    for match in NAME_YEAR_RE.finditer(name):
-        year = int(match[1])
-        if year >= FIRST_YEAR:
-            dates.append((datetime.date(year, 12, 31), "name year"))
-    return min(dates, key=lambda d: d[0])
 
 
 def main():
@@ -252,7 +159,7 @@ def main():
         )
 
     section("Merge check")
-    existing = existing_seed_paths(workflow.seed_dir)
+    existing = list(seed_dir.disk_paths(workflow.seed_dir))
     selected_paths = [o.path for o in selected]
     already_on_disk = sorted(set(selected_paths) & set(existing))
     if already_on_disk:
@@ -302,13 +209,11 @@ def main():
     os.makedirs(tmp_dir)
     write_file_list(os.path.join(tmp_dir, "files.jsonl"), selected, DATA_BASE_URL)
     write_plain_file_list(os.path.join(tmp_dir, "files.txt"), selected)
-    write_file_list(os.path.join(tmp_dir, "indexes.jsonl"), indexes, DATA_BASE_URL)
     write_listing(os.path.join(tmp_dir, "listing.jsonl.gz"), listing)
     write_text(os.path.join(tmp_dir, "summary.json"), json.dumps(summary, indent=2, sort_keys=True) + "\n")
     write_text(os.path.join(tmp_dir, "report.txt"), report)
     write_text(os.path.join(tmp_dir, "find.log"), render_log(scan, selected))
     if os.path.exists(find_dir):
-        # Left by an earlier attempt that failed before completing.
         print(f"Replacing incomplete output in {find_dir}")
         shutil.rmtree(find_dir)
     os.rename(tmp_dir, find_dir)
@@ -344,51 +249,24 @@ def list_remote(data_remote, progress_seconds):
     print(f"Listing {data_remote}")
     started = time.monotonic()
     last_progress = started
-    listing = []
-    total = 0
+    listing = {}  # by path, because a listing can have a folder twice (NOTES.md "Storage")
     for path, size, mtime in lsjson(data_remote, recursive=True):
-        listing.append(Obj(path, size, mtime))
-        total += size
+        listing[path] = Obj(path, size, mtime)
         now = time.monotonic()
         if progress_seconds and now - last_progress >= progress_seconds:
             last_progress = now
-            print(f"{fmt_count(len(listing))} files ({fmt_bytes(total)}) so far, at {path}")
+            print(f"{fmt_count(len(listing))} files so far, at {path}")
+    total = sum(o.size for o in listing.values())
     print(
         f"Listed {fmt_count(len(listing))} files ({fmt_bytes(total)}) in {fmt_duration(time.monotonic() - started)}"
     )
-    return listing
-
-
-def existing_seed_paths(seed_dir):
-    """
-    Every data path already under SEED_DIR, in the merged tree (NOTES.md "Merged seed directory"): skips
-    STAGING_DIR_NAME and TORRENTS_DIR_NAME, any other dot-folder, and root files (named after a torrent ID, never a
-    site path). Used to check the new selection doesn't collide with what's already there (merge_conflicts).
-    """
-    from workflow import STAGING_DIR_NAME, TORRENTS_DIR_NAME
-
-    skip_top = {STAGING_DIR_NAME, TORRENTS_DIR_NAME}
-    paths = []
-    for dirpath, dirnames, filenames in os.walk(seed_dir, followlinks=False):
-        rel_dir = os.path.relpath(dirpath, seed_dir)
-        parts = [] if rel_dir == "." else rel_dir.split(os.sep)
-        if parts and (parts[0] in skip_top or parts[0].startswith(".")):
-            dirnames[:] = []
-            continue
-        dirnames[:] = [d for d in dirnames if not d.startswith(".")]
-        for name in filenames:
-            if name.startswith(TORRENT_ID_PREFIX):
-                continue
-            rel = f"{rel_dir}/{name}" if rel_dir != "." else name
-            paths.append(rel.replace(os.sep, "/"))
-    return paths
+    return list(listing.values())
 
 
 def load_local_torrents(torrents_dir):
     """
-    path -> torrent ID for every path in the <ID>.torrent files in SEED_DIR/.torrents/ (a later torrent wins): the
-    torrents already made here, whether or not they've been published yet. Signatures aren't checked: 00-preflight's
-    inventory of the same folder does that.
+    Returns {path: torrent ID} for the torrents in SEED_DIR/.torrents/, which may not be published yet. 00-preflight has
+    already checked their signatures.
     """
     local = {}
     torrents = sorted(glob.glob(os.path.join(torrents_dir, "*.torrent")))
@@ -402,9 +280,8 @@ def load_local_torrents(torrents_dir):
 
 def load_published_lists(data_remote, listing):
     """
-    published maps path -> torrent ID for every path in a published torrent, from the deep-archive/<ID>.txt file
-    lists in the bucket (a path in several lists maps to the newest torrent). Fails if any list isn't in the
-    file list format: full site paths, sorted, one per line.
+    Returns {path: torrent ID} from the published <ID>.txt file lists. Fails if a list has the wrong format, because its
+    paths would then be archived again.
     """
     published = {}
     lists = {}  # path -> torrent ID
@@ -442,9 +319,9 @@ def load_published_lists(data_remote, listing):
 
 class Scan:
     def __init__(self):
-        self.candidates = []  # [Obj], sorted by date, mtime, then path; no index.json
+        self.candidates = []  # [Obj], sorted by date, mtime and path
         self.indexes = {}  # folder -> its index.json Obj
-        self.already_archived = []  # "path (<ID>)" for a non-index path a published torrent already holds
+        self.already_archived = []  # "path (<ID>)"
         self.ignored = defaultdict(lambda: [0, 0])  # reason -> [files, bytes]
         self.root_files = []
         self.empty = []
@@ -465,8 +342,7 @@ def classify_all(listing, excludes, taken, includes):
                 add(scan.ignored[label], o.size)
             continue
         if file_name(o.path) == INDEX_JSON:
-            # Recorded for every folder on the bucket, not just selected ones: 03-load snapshots only the folders of
-            # whatever this run selects (folder_indexes), but never selected or counted (NOTES.md "Index snapshot").
+            # Never selected. 03-load snapshots those of the selected folders (NOTES.md "Index snapshot").
             scan.indexes[folder_of(o.path)] = o
             continue
         archived_in = taken.get(o.path)
@@ -484,19 +360,16 @@ def classify_all(listing, excludes, taken, includes):
 
 class HistoryFolders:
     def __init__(self):
-        # "<dataset>/history" folders whose year folders are archived, but with yearly rollups next to them: probably
-        # rolled up after all, and shouldn't be in TORRENT_INCLUDE. Flagged.
+        # Daily files are archived, but there are rollups too. The dataset probably shouldn't be in TORRENT_INCLUDE.
         self.included_with_rollups = []
-        # "<dataset>/history" folders whose year folders are excluded, with no rollups yet: expected for a dataset too
-        # new to be rolled up, but nothing of it is archived until it is. Reported, not flagged.
+        # Nothing is archived until the first rollup. This is normal for a new dataset.
         self.excluded_without_rollups = []
 
 
 def history_folders(listing, excludes, includes):
     """
-    Checks the exclude rules against what's actually in each <dataset>/history folder (NOTES.md "Never archived"):
-    its year folders (<dataset>/history/<YYYY>/) are either archived as daily files or excluded in favour of the
-    yearly rollups, the files directly in the history folder.
+    Compares the exclude rules with the files in each <dataset>/history folder, to find datasets that are in the wrong
+    list (NOTES.md "Never archived").
     """
     rollups = defaultdict(int)  # history folder -> rollup files
     year_files = {}  # history folder -> whether any of its year folders' files is archived
@@ -525,25 +398,14 @@ def is_torrent_id(name):
     return bool(TORRENT_ID_RE.match(name))
 
 
-def file_name(path):
-    return path.rsplit("/", 1)[-1]
-
-
-def folder_of(path):
-    return path.rsplit("/", 1)[0] if "/" in path else ""
-
-
 def folder_indexes(files, indexes):
-    """The index.json of every folder the files are directly in, where there is one."""
+    """The index.json of every folder that holds one of the files, where there is one."""
     folders = {folder_of(o.path) for o in files}
     return [indexes[f] for f in sorted(folders) if f in indexes]
 
 
 def skip_reason(path, excludes, includes):
-    """
-    (kind, label) if the path is never archived, else None. ("excluded", pattern) for a path an excludes pattern
-    matches and no includes pattern does (torrent_excluded).
-    """
+    """Returns (kind, label) if the path is never archived, or None."""
     parts = path.split("/")
     name = parts[-1]
     if name in IGNORED_NAMES:
@@ -556,7 +418,6 @@ def skip_reason(path, excludes, includes):
     if exclude is not None:
         return ("excluded", exclude)
     if len(parts) == 1:
-        # Root-level files are site files, not datasets.
         return ("root", None)
     return None
 
@@ -565,25 +426,22 @@ class Cutoff:
     def __init__(self):
         self.cutoff = None  # last date included
         self.reason = None  # "torrent", "bytes" or "age"
-        # The date that stopped the selection: for "torrent", the first date left out (it went over the hard
-        # .torrent limit); for "bytes", the last date included (it reached the soft data limit).
+        # The date that reached a limit. It's left out for "torrent" and included for "bytes".
         self.over_date = None
-        self.over_files = None  # cumulative files including over_date
+        self.over_files = None  # total up to and including over_date
         self.over_bytes = None
-        self.over_torrent_bytes = None  # .torrent estimate including over_date
+        self.over_torrent_bytes = None
         self.over_day = None  # (files, bytes) on over_date alone
         self.too_new = [0, 0]  # candidates dated after newest_allowed
 
 
 def choose_cutoff(candidates, newest_allowed):
     """
-    The cutoff date: every candidate on or before it is selected. Dates are added oldest first, and never split:
-    - MAX_TORRENT_BYTES is a hard limit: the first date that takes the .torrent estimate over it is left out, and the
-      cutoff is the day before. If that's the oldest date, there is no cutoff.
-    - MAX_BYTES is a soft limit: the first date that takes the data to it or over is included, and the selection
-      stops there. The torrent can end up over MAX_BYTES.
-    - Neither reached: the cutoff is newest_allowed.
-    Prints each date considered, with that date's files and bytes and the running totals.
+    Chooses the last date to include. It adds dates from the oldest and never splits one.
+    - MAX_TORRENT_BYTES is a hard limit. The date that goes over it is left out.
+    - MAX_BYTES is a soft limit. The date that reaches it is included.
+    - If no limit is reached, the cutoff is newest_allowed. There is no cutoff if the oldest date alone is over the hard
+      limit.
     """
     cut = Cutoff()
     days = defaultdict(list)  # date -> [Obj]
@@ -622,7 +480,6 @@ def choose_cutoff(candidates, newest_allowed):
                 cut.cutoff = date
             elif files != day_files:
                 cut.cutoff = date - datetime.timedelta(days=1)
-            # else: the oldest date alone is over the .torrent limit, and a date can't be split: no cutoff.
             return cut
     if days:
         cut.reason = "age"
@@ -632,11 +489,8 @@ def choose_cutoff(candidates, newest_allowed):
 
 def min_bytes_reached(selected_bytes, cutoff_reason):
     """
-    Whether the selection has enough data for a torrent, or doesn't need to: MAX_TORRENT_BYTES stopping the
-    selection early (cutoff_reason == "torrent") is a size limit working as intended -- a torrent of mostly small
-    files can hit it with far less than MIN_BYTES of data -- not a sign that there isn't enough data yet. MAX_BYTES
-    reaching MIN_BYTES is implied by its own definition (MIN_BYTES <= MAX_BYTES), so this only really bites when
-    cutoff_reason is "age": every old-enough candidate was selected and it still isn't MIN_BYTES.
+    Whether the selection is large enough. A selection that stopped at the .torrent size limit always is, because many
+    small files reach that limit first.
     """
     return cutoff_reason == "torrent" or selected_bytes >= MIN_BYTES
 
@@ -647,7 +501,6 @@ def add(counter, size):
 
 
 def dataset_of(path):
-    """The path's dataset (classify_path), flagged when it has no year folder."""
     year, dataset = classify_path(path)
     if year is None:
         return f"{dataset} (no year folder)"
@@ -660,7 +513,7 @@ def path_year(path):
 
 
 def unindexed_folders(selected, scan):
-    """Folders of selected files with no index.json on the bucket to snapshot."""
+    """Folders with selected files but no index.json in the bucket."""
     folders = {folder_of(o.path) for o in selected}
     return sorted(f for f in folders if f not in scan.indexes)
 
@@ -668,7 +521,6 @@ def unindexed_folders(selected, scan):
 def build_summary(
     listing, scan, cut, selected, indexes, torrent_id, data_remote, excludes, includes, taken, newest_allowed
 ):
-    """selected: the selected data files, in date order; indexes: their folders' index.json, for the snapshot."""
     now = datetime.datetime.now(datetime.timezone.utc)
     datasets = defaultdict(lambda: [0, 0])
     years = defaultdict(lambda: [0, 0])
@@ -760,7 +612,6 @@ def build_summary(
 
 
 def estimate_torrent(files):
-    """The .torrent estimate for these files at PIECE_SIZE (lib/torrent_size.py)."""
     torrent = TorrentSize(PIECE_SIZE)
     for o in files:
         torrent.add(o.path, o.size)
@@ -782,10 +633,7 @@ def write_file_list(path, selected, base_url):
 
 
 def write_plain_file_list(path, selected):
-    """
-    The selection's paths, sorted, one per line: the same format as the published <ID>.txt (file_list_problems), for
-    reviewing the selection by eye before the rest of the workflow runs.
-    """
+    """Writes the paths in the format of the published <ID>.txt."""
     with open(path, "w", encoding="utf-8") as f:
         for path_ in sorted(o.path for o in selected):
             f.write(path_ + "\n")
@@ -897,7 +745,6 @@ def render_no_cutoff(cut, scan):
 
 
 def render_rows(rows):
-    """Label, file count and bytes, aligned."""
     width = max((len(label) for label, _, _ in rows), default=0) + 2
     return [
         f"  {label:<{width}}{fmt_count(files):>12}{'' if size is None else fmt_bytes(size):>12}".rstrip()
@@ -923,11 +770,6 @@ def render_log(scan, selected):
             lines.append(f"{title}: {len(paths)}, e.g.")
             lines.extend(f"  {p}" for p in paths[:LOG_SAMPLE])
     return "\n".join(lines) + "\n"
-
-
-def write_text(path, text):
-    with open(path, "w", encoding="utf-8") as f:
-        f.write(text)
 
 
 if __name__ == "__main__":

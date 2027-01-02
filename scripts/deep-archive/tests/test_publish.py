@@ -1,16 +1,5 @@
 """
-Tests for 09-publish.py's feed code: building everef-eve-online-deep-archive.xml from a torrent's info
-(build_feed, build_magnet, torrent_url), reading a torrent's fields back out of a real .torrent
-(read_torrent), and the diff shown before publishing (print_diff). No network, no rclone: read_torrent's one rclone
-call is replaced with a local file copy.
-
-These close the loop end to end: build_feed's output is fed back into check_feed_item, the same function
-09-publish uses after publishing to check what data.everef.net actually serves, so a mismatch between
-building and checking the feed fails here instead of after publishing it live.
-
-Needs the libtorrent Python bindings, like 09-publish.py itself; skipped (not failed) if they aren't installed.
-
-Run from scripts/deep-archive/: python3 -m unittest discover -s tests (or make test-deep-archive).
+Tests for the feed in 09-publish.py. They need libtorrent, and use no network or rclone.
 """
 
 import contextlib
@@ -43,12 +32,11 @@ ID_OLDER = "everef-eve-online-deep-archive-01"
 ID_NEWER = "everef-eve-online-deep-archive-02"
 
 
-def entry(id_, pub_date, v1_hash="a" * 40, v2_hash="b" * 64, files=2, size=1000):
+def entry(id_, pub_date, v1_hash="a" * 40, files=2, size=1000):
     return {
         "id": id_,
         "torrent_bytes": 12345,
         "v1_info_hash": v1_hash,
-        "v2_info_hash": v2_hash,
         "pub_date": pub_date,
         "files": files,
         "bytes": size,
@@ -63,21 +51,13 @@ def quietly(function, *args):
 
 
 class BuildMagnetTest(unittest.TestCase):
-    def test_v1_and_v2_hash(self):
-        magnet = publish.build_magnet("id", "a" * 40, "b" * 64, ["udp://t1", "udp://t2"])
-        self.assertTrue(magnet.startswith("magnet:?xt=urn:btih:" + "a" * 40))
-        self.assertIn("xt=urn:btmh:1220" + "b" * 64, magnet)
-        self.assertIn("dn=id", magnet)
-        self.assertIn("tr=udp%3A%2F%2Ft1", magnet)
-        self.assertIn("tr=udp%3A%2F%2Ft2", magnet)
-
-    def test_no_v2_hash(self):
-        magnet = publish.build_magnet("id", "a" * 40, None, [])
-        self.assertNotIn("btmh", magnet)
+    def test_hash_name_and_trackers(self):
+        magnet = publish.build_magnet("id", "a" * 40, ["udp://t1", "udp://t2"])
+        self.assertEqual(magnet, f"magnet:?xt=urn:btih:{'a' * 40}&dn=id&tr=udp%3A%2F%2Ft1&tr=udp%3A%2F%2Ft2")
 
     def test_tracker_urls_with_their_own_query_round_trip(self):
         trackers = ["http://t1.example.com/announce?passkey=a&b=c", "udp://t2.example.com:1337/announce"]
-        magnet = publish.build_magnet("id", "a" * 40, None, trackers)
+        magnet = publish.build_magnet("id", "a" * 40, trackers)
         params = urllib.parse.parse_qs(magnet[len("magnet:?") :])
         self.assertEqual(params["tr"], trackers)
         self.assertEqual(params["dn"], ["id"])
@@ -108,6 +88,12 @@ class BuildFeedTest(unittest.TestCase):
         problems = quietly(publish.check_feed_item, body, "other-id", "c" * 40)
         self.assertTrue(any("no <item>" in p for p in problems))
 
+    def test_the_higher_id_is_first_for_the_same_time(self):
+        now = datetime.datetime(2026, 1, 1, tzinfo=datetime.timezone.utc)
+        root = ET.fromstring(publish.build_feed([entry(format_torrent_id(n), now) for n in (0, 1)]))
+        titles = [item.findtext("title") for item in root.iter("item")]
+        self.assertEqual(titles, [format_torrent_id(1), format_torrent_id(0)])
+
     def test_sorted_newest_first(self):
         entries = [
             entry(ID_OLDER, datetime.datetime(2024, 1, 1, tzinfo=datetime.timezone.utc)),
@@ -118,10 +104,8 @@ class BuildFeedTest(unittest.TestCase):
         self.assertEqual(titles, [ID_NEWER, ID_OLDER])
 
     def test_adding_a_new_entry_keeps_the_existing_one(self):
-        # build_feed always rebuilds the whole feed from every published torrent (never incrementally), so "adding
-        # an entry" is: call it again with the new torrent's entry included, and check the existing one is still
-        # there, unchanged, alongside the new one.
-        existing = entry("everef-eve-online-deep-archive-00", datetime.datetime(2024, 1, 2, tzinfo=datetime.timezone.utc))
+        # build_feed always builds the whole feed, so the old entry must come back unchanged.
+        existing = entry(format_torrent_id(0), datetime.datetime(2024, 1, 2, tzinfo=datetime.timezone.utc))
         before = ET.fromstring(publish.build_feed([existing]))
         self.assertEqual([item.findtext("title") for item in before.iter("item")], [existing["id"]])
 
@@ -129,21 +113,17 @@ class BuildFeedTest(unittest.TestCase):
             "everef-eve-online-deep-archive-01",
             datetime.datetime(2024, 6, 2, tzinfo=datetime.timezone.utc),
             v1_hash="c" * 40,
-            v2_hash="d" * 64,
         )
         after = ET.fromstring(publish.build_feed([existing, new]))
         items = {item.findtext("title"): item for item in after.iter("item")}
         self.assertEqual(set(items), {existing["id"], new["id"]})
 
-        # The new item is first (newest first) and carries its own hash; the existing item is untouched.
+        # The newest item is first.
         titles_in_order = [item.findtext("title") for item in after.iter("item")]
         self.assertEqual(titles_in_order, [new["id"], existing["id"]])
         self.assertEqual(items[new["id"]].findtext("guid"), new["v1_info_hash"])
-        self.assertEqual(
-            ET.tostring(items[existing["id"]], encoding="unicode"), ET.tostring(before.find("channel/item"), encoding="unicode")
-        )
+        self.assertEqual(ET.tostring(items[existing["id"]]), ET.tostring(before.find("channel/item")))
 
-        # Both round-trip through the module's own feed check, as 09-publish uses it after publishing live.
         body = publish.build_feed([existing, new]).encode("utf-8")
         self.assertEqual(quietly(publish.check_feed_item, body, existing["id"], existing["v1_info_hash"]), [])
         self.assertEqual(quietly(publish.check_feed_item, body, new["id"], new["v1_info_hash"]), [])
@@ -174,7 +154,7 @@ class BuildFeedTest(unittest.TestCase):
 
 
 class ReadTorrentTest(unittest.TestCase):
-    """read_torrent with its one rclone call replaced by a local file copy."""
+    """A local file copy replaces rclone."""
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
@@ -182,8 +162,7 @@ class ReadTorrentTest(unittest.TestCase):
         self.store = os.path.join(self.tmp, "store")  # stands in for the bucket's deep-archive/
         os.makedirs(self.store)
         self._real_rclone = publish.rclone
-        # read_torrent's one rclone call ("copyto", "<remote>/<name>", <local>): the remote path is never a real
-        # path here, so copy by basename from self.store instead of actually running rclone.
+        # Replaces "copyto <remote>/<name> <local>" with a copy from self.store.
         publish.rclone = lambda *args: shutil.copyfile(os.path.join(self.store, args[1].rsplit("/", 1)[-1]), args[2])
         self.addCleanup(self._restore)
 
@@ -253,9 +232,9 @@ class PrintDiffTest(unittest.TestCase):
         self.assertIn("+new", out.getvalue())
 
 
-class CheckStatusTest(unittest.TestCase):
+class ContentTypeProblemsTest(unittest.TestCase):
     def problems(self, served, expected="text/plain; charset=utf-8"):
-        return quietly(publish.check_status, 200, {"Content-Type": served}, b"x", "a.txt", expected)
+        return publish.content_type_problems("a.txt", served, expected)
 
     def test_same(self):
         self.assertEqual(self.problems("text/plain; charset=utf-8"), [])

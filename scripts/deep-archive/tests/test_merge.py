@@ -1,14 +1,12 @@
 """
-Tests for lib/merge.py: moving a torrent's staged files into the merged SEED_DIR tree (build_plan, link_all,
-verify_all, unlink_staging, remove_empty_staging_dirs), and that every step is safe to run again partway through.
-
-Run from scripts/deep-archive/: python3 -m unittest discover -s tests (or make test-deep-archive).
+Tests for lib/merge.py.
 """
 
 import os
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "lib"))
@@ -82,6 +80,32 @@ class LinkAllTest(MergeTestCase):
         merge.link_all(plan)
         merge.link_all(plan)  # doesn't raise
 
+    def test_resuming_after_the_staged_file_is_removed_is_a_noop(self):
+        plan, _ = self.plan_for("a/b.csv")
+        merge.link_all(plan)
+        merge.unlink_staging(plan)
+        merge.link_all(plan)  # doesn't raise
+        self.assertEqual(merge.verify_all(plan), [])
+
+    def test_resuming_after_a_restart_gave_the_disk_another_device_number(self):
+        plan, _ = self.plan_for("a/b.csv")
+        merge.link_all(plan)
+        real_stat = os.stat
+
+        def stat_after_restart(path, **kwargs):
+            mode, ino, dev, *rest = real_stat(path, **kwargs)
+            return os.stat_result((mode, ino, dev + 1, *rest))
+
+        with patch.object(os, "stat", stat_after_restart):
+            merge.link_all(plan)
+            self.assertEqual(merge.verify_all(plan), [])
+
+    def test_both_copies_missing_fails(self):
+        plan, staging_full = self.plan_for("a/b.csv")
+        os.remove(staging_full)
+        with self.assertRaises(merge.MergeError):
+            merge.link_all(plan)
+
     def test_a_real_collision_fails(self):
         plan, _ = self.plan_for("a/b.csv")
         os.makedirs(os.path.dirname(plan[0]["target"]), exist_ok=True)
@@ -89,15 +113,29 @@ class LinkAllTest(MergeTestCase):
             f.write("someone else's file")
         with self.assertRaises(merge.MergeError):
             merge.link_all(plan)
+        with open(plan[0]["target"], encoding="utf-8") as f:
+            self.assertEqual(f.read(), "someone else's file")
 
 
 class VerifyAllTest(MergeTestCase):
     def test_clean_plan_has_no_problems(self):
-        full = self.write_staging("a/b.csv")
+        self.write_staging("a/b.csv")
         plan = merge.build_plan(self.staging_dir, self.seed_dir, [("a/b.csv", 1, MTIME)])
         merge.link_all(plan)
         self.assertEqual(merge.verify_all(plan), [])
-        del full
+
+    def test_a_file_that_changed_after_the_plan_is_a_problem(self):
+        for name, content, mtime, problem in (("size", b"xx", MTIME, "2 bytes"), ("time", b"x", MTIME + 1, "modified")):
+            with self.subTest(name):
+                staged = self.write_staging(f"{name}/b.csv")
+                plan = merge.build_plan(self.staging_dir, self.seed_dir, [(f"{name}/b.csv", 1, MTIME)])
+                merge.link_all(plan)
+                with open(staged, "r+b") as f:
+                    f.write(content)
+                os.utime(staged, (mtime, mtime))
+                problems = merge.verify_all(plan)
+                self.assertEqual(len(problems), 1)
+                self.assertIn(problem, problems[0])
 
     def test_missing_target_is_a_problem(self):
         self.write_staging("a/b.csv")
@@ -140,7 +178,7 @@ class UnlinkStagingTest(MergeTestCase):
     def test_never_unlinks_the_only_copy(self):
         self.write_staging("a/b.csv")
         plan = merge.build_plan(self.staging_dir, self.seed_dir, [("a/b.csv", 1, MTIME)])
-        # Not linked: the staging file has only one link to itself.
+        # The staged file has no second link.
         with self.assertRaises(merge.MergeError):
             merge.unlink_staging(plan)
         self.assertTrue(os.path.exists(plan[0]["staging"]))
@@ -153,6 +191,24 @@ class UnlinkStagingTest(MergeTestCase):
         with self.assertRaises(merge.MergeError):
             merge.unlink_staging(plan)
         self.assertTrue(os.path.exists(plan[0]["staging"]))  # left alone
+
+    def test_another_link_elsewhere_doesnt_make_up_for_a_wrong_target(self):
+        plan = self.linked_plan()
+        os.link(plan[0]["staging"], os.path.join(self.tmp.name, "elsewhere.csv"))
+        os.unlink(plan[0]["target"])
+        with open(plan[0]["target"], "wb") as f:
+            f.write(b"y")
+        with self.assertRaisesRegex(merge.MergeError, "not the same file"):
+            merge.unlink_staging(plan)
+        self.assertTrue(os.path.exists(plan[0]["staging"]))
+
+    def test_a_target_that_is_a_symlink_to_the_staged_file_isnt_a_copy(self):
+        plan = self.linked_plan()
+        os.unlink(plan[0]["target"])
+        os.symlink(plan[0]["staging"], plan[0]["target"])
+        with self.assertRaisesRegex(merge.MergeError, "only copy"):
+            merge.unlink_staging(plan)
+        self.assertTrue(os.path.exists(plan[0]["staging"]))
 
 
 class RemoveEmptyStagingDirsTest(MergeTestCase):

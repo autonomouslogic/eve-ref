@@ -1,7 +1,5 @@
 """
-Tests for check-seed-dir.py: the --full flag, and reporting a sample of problems (report).
-
-Run from scripts/deep-archive/: python3 -m unittest discover -s tests (or make test-deep-archive).
+Tests for check-seed-dir.py.
 """
 
 import contextlib

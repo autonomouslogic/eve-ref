@@ -1,21 +1,21 @@
 # EVE Ref EVE Online Deep Archive #{sequence}
-This is an EVE Ref EVE Online Deep Archive torrent dated up to {cutoff}.
-It contains data from [data.everef.net](https://data.everef.net/).
-For more information, see [the docs](https://docs.everef.net/datasets/deep-archive.html).
+This torrent contains EVE Online data from [data.everef.net](https://data.everef.net/), dated up to {cutoff}.
+See [the docs](https://docs.everef.net/datasets/deep-archive.html) for more information.
 
 Fly Safe o7
 
 ## Verifying the files
-Besides the torrent's own hashes, a SHA-256 checksum file is included at `{id}.sha256`, and a
-[minisign](https://jedisct1.github.io/minisign/) signature at `{id}.sha256.minisig`.
+Your torrent client checks the files when it downloads them. You can also check that they come from EVE Ref.
+`{id}.sha256` has the SHA-256 checksum of each file, and `{id}.sha256.minisig` is its
+[minisign](https://jedisct1.github.io/minisign/) signature.
 
-To verify the hash file:
+Verify the signature, then the files:
 ```
 minisign -Vm {id}.sha256 -P RWTxrmJ0f1feiHhWrnI/WUEf/18UaRb2aFgif8+y2Q8YR1JGa1pj4juk
 sha256sum -c {id}.sha256
 ```
 
-Or via Docker:
+To verify the signature with Docker:
 ```
 docker run --rm -v "$PWD:/data" jedisct1/minisign -Vm /data/{id}.sha256 -P RWTxrmJ0f1feiHhWrnI/WUEf/18UaRb2aFgif8+y2Q8YR1JGa1pj4juk
 ```
@@ -23,8 +23,8 @@ docker run --rm -v "$PWD:/data" jedisct1/minisign -Vm /data/{id}.sha256 -P RWTxr
 The public key is published at [everef.net/.well-known/minisign.pub](https://everef.net/.well-known/minisign.pub).
 
 ## Index snapshot
-`{id}-index.tar.xz` is a snapshot of `index.json` files from every data.everef.net folder this torrent archives a file
-from. Those files describe some metadata about each file, such as size, file times, file type, date, and sequence number.
+`{id}-index.tar.xz` has the `index.json` file of every data.everef.net folder that this torrent has files from.
+They describe each file, with its size, times, type and sequence number.
 
 ## Licence
 EVE Online and the EVE logo are the registered trademarks of CCP hf. All rights are reserved worldwide.

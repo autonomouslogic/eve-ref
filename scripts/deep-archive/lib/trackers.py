@@ -1,10 +1,8 @@
 """
-trackers: the trackers for a new torrent (NOTES.md "Trackers"): a small, fixed list of long-lived public UDP
-and HTTP trackers, picked by hand, not fetched from anywhere at run time. Also a connectivity check for 00-preflight: BEP 15 connect for UDP, BEP 3 announce for HTTP(S).
-
-stdlib only, for 00-preflight and 05-make-torrent.
+The trackers for new torrents (lib/trackers.txt, NOTES.md "Trackers"), and a check that they answer.
 """
 
+import http.client
 import os
 import secrets
 import socket
@@ -13,10 +11,6 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-# The fixed tracker list, one URL per line, blank lines and # comments ignored (NOTES.md "Trackers"): picked by hand
-# for longevity, not fetched or ranked from anywhere, so the list a torrent is made with never depends on what a
-# third-party list happens to contain that day, and never carries a piracy-branded or short-lived domain in. Edit
-# the file by hand if a tracker stops answering; 00-preflight checks each is reachable (check_trackers).
 GOOD_TRACKERS_PATH = os.path.join(os.path.dirname(os.path.realpath(__file__)), "trackers.txt")
 
 
@@ -32,28 +26,24 @@ def load_good_trackers(path=GOOD_TRACKERS_PATH):
 
 GOOD_TRACKERS = load_good_trackers()
 
-# 00-preflight fails if fewer than this many of GOOD_TRACKERS answer a connect request.
+# 00-preflight fails if fewer trackers answer.
 MIN_WORKING_TRACKERS = 3
 
-# Schemes a libtorrent client can use; also read by 08-check-seed to tell a real tracker row from DHT/PEX/LSD in
-# qBittorrent's torrents/trackers listing.
 TRACKER_SCHEMES = ("udp://", "http://", "https://")
 
-# BEP 15 (UDP Tracker Protocol): the fixed "magic" connection ID of a connect request, and the action numbers.
+# A connect request in the UDP tracker protocol (BEP 15).
 CONNECT_MAGIC = 0x41727101980
 CONNECT_ACTION = 0
 CONNECT_TIMEOUT = 5  # seconds
 
-# HTTP(S) trackers: a BEP 3 announce for a random info-hash. Any bencoded dictionary back, even a "failure reason",
-# shows a tracker is there and speaking the protocol.
+# HTTP trackers get an announce for a random info-hash (BEP 3). Any bencoded dictionary is a good answer, even an error.
 HTTP_MAX_RESPONSE = 4096
 
 
 def check_tracker(url, timeout=CONNECT_TIMEOUT):
     """
-    Whether a tracker answers. Returns (True, None) if it does, or (False, reason) if it doesn't answer or answers
-    wrong. udp:// trackers get a BEP 15 connect request; http:// and https:// trackers get a BEP 3 announce for a
-    random info-hash. Any other scheme is reported as unchecked, (None, reason), not failed.
+    Returns (True, None) if the tracker answers, or (False, reason). A URL that isn't UDP or HTTP(S) gives (None,
+    reason).
     """
     parts = urllib.parse.urlsplit(url)
     if parts.scheme == "udp":
@@ -105,7 +95,7 @@ def check_http_tracker(url, timeout):
             body = response.read(HTTP_MAX_RESPONSE)
     except urllib.error.HTTPError as e:
         return False, f"HTTP {e.code}"
-    except (OSError, ValueError) as e:
+    except (OSError, ValueError, http.client.HTTPException) as e:
         return False, str(e) or type(e).__name__
     if not body.startswith(b"d"):
         return False, "response isn't a bencoded dictionary"
@@ -113,6 +103,5 @@ def check_http_tracker(url, timeout):
 
 
 def check_trackers(trackers, timeout=CONNECT_TIMEOUT):
-    """[(url, ok, reason)] for every tracker, in order: check_tracker's result for each. ok is None for a tracker
-    this can't check (not UDP, HTTP or HTTPS)."""
+    """Returns (url, ok, reason) for each tracker."""
     return [(url, *check_tracker(url, timeout)) for url in trackers]

@@ -1,8 +1,5 @@
 """
-Tests for lib/qbittorrent.py: authenticating with the Web API key (Authorization: Bearer on every request), adding a
-torrent, and qBittorrent's torrent ID.
-
-Run from scripts/deep-archive/: python3 -m unittest discover -s tests (or make test-deep-archive).
+Tests for lib/qbittorrent.py.
 """
 
 import os
@@ -14,22 +11,23 @@ from unittest.mock import patch
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "lib"))
 import qbittorrent  # noqa: E402
+from fakes import BROKEN_ANSWERS, RawServer  # noqa: E402
 
 
 class ClientAuthTest(unittest.TestCase):
     def requests(self, api_key, url="http://localhost:8080"):
         with patch.object(qbittorrent.urllib.request, "urlopen") as urlopen:
-            urlopen.return_value.__enter__.return_value.read.return_value = b"v5.2.0"
+            urlopen.return_value.__enter__.return_value.read.return_value = b"[]"
             client = qbittorrent.Client(url, api_key)
             client.version()
-            client.recheck("abc")
+            client.info("abc")
         return [call.args[0] for call in urlopen.call_args_list]
 
     def test_api_key_sends_bearer_header_on_every_request(self):
         requests = self.requests("qbt_key")
         self.assertEqual(
             [r.full_url for r in requests],
-            ["http://localhost:8080/api/v2/app/version", "http://localhost:8080/api/v2/torrents/recheck"],
+            ["http://localhost:8080/api/v2/app/version", "http://localhost:8080/api/v2/torrents/info?hashes=abc"],
         )
         self.assertEqual([r.get_header("Authorization") for r in requests], ["Bearer qbt_key", "Bearer qbt_key"])
 
@@ -38,8 +36,7 @@ class ClientAuthTest(unittest.TestCase):
         self.assertEqual([r.get_header("Authorization") for r in requests], [None, None])
 
     def test_default_port_left_out_of_host(self):
-        # qBittorrent's host header validation rejects "Host: example.lan:80" with 401, and urllib sends the port
-        # whenever the URL has one.
+        # qBittorrent rejects a Host header with the default port.
         for url, host in (
             ("http://example.lan:80", "example.lan"),
             ("https://example.lan:443", "example.lan"),
@@ -62,19 +59,17 @@ class AddTorrentTest(unittest.TestCase):
         return urlopen.call_args.args[0].data
 
     def test_original_keeps_the_torrents_root_folder(self):
-        # The files are looked for in /downloads/<torrent name>/.
         self.assertIn(b'name="contentLayout"\r\n\r\nOriginal\r\n', self.add(b"Ok.", "Original"))
 
     def test_no_subfolder_for_the_merged_tree(self):
-        # 07-seed: the files are already directly under save_path, merged out of the torrent's own root folder.
         self.assertIn(b'name="contentLayout"\r\n\r\nNoSubfolder\r\n', self.add(b"Ok.", "NoSubfolder"))
 
     def test_ok_text(self):
-        # qBittorrent before 5.2.
+        # Before qBittorrent 5.2.
         self.add(b"Ok.")
 
     def test_json_success(self):
-        # qBittorrent 5.2+.
+        # qBittorrent 5.2 and later.
         self.add(b'{"added_torrent_ids":["64d67e474d13c31da81afecb310bac2082dd416e"],"failure_count":0,'
                  b'"pending_count":0,"success_count":1}')
 
@@ -87,24 +82,42 @@ class AddTorrentTest(unittest.TestCase):
             self.add(b"Fails.")
 
 
-class SetSuperSeedingTest(unittest.TestCase):
-    def set_super_seeding(self, info_hash, enable):
-        with patch.object(qbittorrent.urllib.request, "urlopen") as urlopen:
-            urlopen.return_value.__enter__.return_value.read.return_value = b""
-            qbittorrent.Client("http://localhost:8080", "qbt_key").set_super_seeding(info_hash, enable)
-        return urlopen.call_args.args[0]
+class ErrorTest(unittest.TestCase):
+    """Every failure must be a QbittorrentError, because the steps only expect that."""
 
-    def test_enabling_posts_hashes_and_value_true(self):
-        request = self.set_super_seeding("abc", True)
-        self.assertEqual(request.full_url, "http://localhost:8080/api/v2/torrents/setSuperSeeding")
-        self.assertEqual(request.data, b"hashes=abc&value=true")
+    def assert_fails(self, url):
+        with patch.object(qbittorrent, "TIMEOUT", 0.2), self.assertRaises(qbittorrent.QbittorrentError):
+            qbittorrent.Client(url, "qbt_key").info("abc")
 
-    def test_disabling_posts_value_false(self):
-        request = self.set_super_seeding("abc", False)
-        self.assertEqual(request.data, b"hashes=abc&value=false")
+    def test_broken_answers(self):
+        answers = {**BROKEN_ANSWERS, "not JSON": b"HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\n<html>"}
+        for name, answer in answers.items():
+            with self.subTest(name):
+                server = RawServer(answer)
+                self.addCleanup(server.close)
+                self.assert_fails(server.url)
+
+    def test_http_error(self):
+        server = RawServer(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 9\r\n\r\nForbidden")
+        self.addCleanup(server.close)
+        with self.assertRaisesRegex(qbittorrent.QbittorrentError, "HTTP 403 Forbidden"):
+            qbittorrent.Client(server.url, "qbt_key").version()
+
+    def test_nothing_listens(self):
+        server = RawServer(b"")
+        server.close()
+        self.assert_fails(server.url)
+
+    def test_invalid_port(self):
+        self.assert_fails("http://localhost:80a")
 
 
-class FilesTest(unittest.TestCase):
+class CallsTest(unittest.TestCase):
+    def test_cant_remove_or_stop_a_torrent(self):
+        # SEED_DIR can have the only copy of the data. Add a call here only if it can't lose data.
+        calls = {name for name in vars(qbittorrent.Client) if not name.startswith("_")}
+        self.assertEqual(calls, {"version", "build_info", "add_torrent_file", "info", "trackers", "files"})
+
     def test_reads_files(self):
         with patch.object(qbittorrent.urllib.request, "urlopen") as urlopen:
             urlopen.return_value.__enter__.return_value.read.return_value = (
@@ -113,19 +126,6 @@ class FilesTest(unittest.TestCase):
             files = qbittorrent.Client("http://localhost:8080", "qbt_key").files("abc")
         self.assertEqual(urlopen.call_args.args[0].full_url, "http://localhost:8080/api/v2/torrents/files?hash=abc")
         self.assertEqual(files, [{"name": "a/b.csv", "size": 10, "progress": 1.0}])
-
-
-class TorrentIdTest(unittest.TestCase):
-    V1 = "a" * 40
-    V2 = "0123456789abcdef" * 4
-
-    def test_hybrid_is_truncated_v2(self):
-        # qBittorrent's torrent ID is libtorrent's info_hash_t::get_best(): the v2 hash, truncated to 20 bytes.
-        # torrents/info?hashes= matches only that ID, so a hybrid torrent isn't found by its v1 hash.
-        self.assertEqual(qbittorrent.torrent_id(self.V1, self.V2), self.V2[:40])
-
-    def test_v1_only_is_v1(self):
-        self.assertEqual(qbittorrent.torrent_id(self.V1, None), self.V1)
 
 
 if __name__ == "__main__":

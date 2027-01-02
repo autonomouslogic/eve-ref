@@ -1,25 +1,23 @@
 """
-Tests for lib/seed_dir.py: the merged SEED_DIR tree against its signed torrents (disk_paths, check_ownership,
-check_merge_conflicts, quick_check), and qBittorrent state (check_qbittorrent).
-
-Run from scripts/deep-archive/: python3 -m unittest discover -s tests (or make test-deep-archive).
+Tests for lib/seed_dir.py.
 """
 
 import os
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "lib"))
 import seed_dir  # noqa: E402
+from qbittorrent import QbittorrentError  # noqa: E402
 
 MTIME = 1_700_000_000
 
 
 def torrents(**by_id):
-    """{torrent_id: {"files": {path: (size, mtime)}, "v1_hash": "<40 hex digits>"}} for test data."""
+    """Torrents in the format of load_torrents."""
     return {tid: {"files": files, "v1_hash": f"{i:040x}"} for i, (tid, files) in enumerate(by_id.items())}
 
 
@@ -45,9 +43,17 @@ class DiskPathsTest(unittest.TestCase):
             paths = seed_dir.disk_paths(seed)
             self.assertEqual(list(paths), ["market-orders/a.csv"])
 
+    def test_a_symlink_isnt_a_copy(self):
+        with tempfile.TemporaryDirectory() as seed, tempfile.TemporaryDirectory() as elsewhere:
+            self.write(elsewhere, "a.csv")
+            os.symlink(os.path.join(elsewhere, "a.csv"), os.path.join(seed, "a.csv"))
+            os.symlink("/nonexistent", os.path.join(seed, "b.csv"))
+            t = torrents(t00={"a.csv": (10, MTIME), "b.csv": (10, MTIME)})
+            problems = seed_dir.check_ownership(t, seed_dir.disk_paths(seed))
+            self.assertEqual([p.split(":")[0] for p in problems], ["a.csv", "b.csv"])
+
     def test_root_files_are_included(self):
-        # Unlike 01-find's existing_seed_paths, every file here is tracked, root files included: ownership covers
-        # them too.
+        # Root files are included here, because they must belong to a torrent too.
         with tempfile.TemporaryDirectory() as seed:
             self.write(seed, "everef-eve-online-deep-archive-00-README.md")
             paths = seed_dir.disk_paths(seed)
@@ -129,6 +135,12 @@ class CheckQbittorrentTest(unittest.TestCase):
         problems = seed_dir.check_qbittorrent(client, t, "/seed")
         self.assertEqual(len(problems), 1)
         self.assertIn("not in qBittorrent", problems[0])
+
+    def test_an_error_from_qbittorrent_is_a_problem(self):
+        client = self.FakeClient({})
+        client.info = Mock(side_effect=QbittorrentError("timed out"))
+        problems = seed_dir.check_qbittorrent(client, torrents(t00={"a.csv": (1, MTIME)}), "/seed")
+        self.assertEqual(problems, ["t00: can't read from qBittorrent: timed out"])
 
     def test_partial_download_is_a_problem(self):
         t = torrents(t00={"a.csv": (1, MTIME)})

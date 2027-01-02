@@ -1,10 +1,10 @@
 """
-Tests for 00-preflight.py: a missing tool aborts preflight right after the Tools section, before the later checks.
-
-Run from scripts/deep-archive/: python3 -m unittest discover -s tests (or make test-deep-archive).
+Tests for 00-preflight.py.
 """
 
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import sys
@@ -20,11 +20,14 @@ SPEC.loader.exec_module(preflight)
 
 
 class MainTest(unittest.TestCase):
-    def run_main(self, check_tools):
+    def run_main(self, check_tools, scratch="scratch"):
         with tempfile.TemporaryDirectory() as tmp:
-            env = {"SCRATCH_DIR": os.path.join(tmp, "scratch"), "SEED_DIR": os.path.join(tmp, "seed")}
+            env = {"SCRATCH_DIR": os.path.join(tmp, scratch), "SEED_DIR": os.path.join(tmp, "seed")}
             os.makedirs(env["SEED_DIR"])
+            out = io.StringIO()
             with (
+                contextlib.redirect_stdout(out),
+                contextlib.redirect_stderr(out),
                 patch.dict(os.environ, env),
                 patch.multiple(
                     preflight,
@@ -39,6 +42,8 @@ class MainTest(unittest.TestCase):
                 self.assertRaises(SystemExit) as exit,
             ):
                 preflight.main()
+            self.in_seed_dir = os.listdir(env["SEED_DIR"])
+        self.output = out.getvalue()
         return exit.exception, mocks
 
     def test_missing_tool_aborts_before_later_checks(self):
@@ -50,6 +55,12 @@ class MainTest(unittest.TestCase):
         mocks["check_trackers"].assert_not_called()
         mocks["check_remote"].assert_not_called()
         mocks["check_qbittorrent"].assert_not_called()
+
+    def test_a_scratch_dir_in_seed_dir_isnt_created(self):
+        exit, _mocks = self.run_main(lambda checks: None, scratch="seed/scratch")
+        self.assertEqual(exit.code, 1)
+        self.assertIn("SCRATCH_DIR and SEED_DIR must not be inside each other", self.output)
+        self.assertEqual(self.in_seed_dir, [])
 
 
 class CheckStagingTest(unittest.TestCase):
@@ -123,8 +134,6 @@ class PrepareDirTest(unittest.TestCase):
 
 
 class AfterLocalTorrentsTest(unittest.TestCase):
-    """A torrent made here but not published yet doesn't show in the bucket: its ID must not be reused."""
-
     ID = "everef-eve-online-deep-archive-%02d"
 
     def after(self, local_sequences, next_sequence):
@@ -152,10 +161,8 @@ class AfterLocalTorrentsTest(unittest.TestCase):
 
 
 class CheckRemoteTest(unittest.TestCase):
-    """check_remote also picks the next sequential torrent ID from the published .torrent files."""
-
     def check_remote(self, lsjson_results):
-        """lsjson_results: queue of (stdout, error_line) for successive run_rclone('lsjson', ...) calls."""
+        """lsjson_results has a (stdout, error line) for each rclone call."""
         checks = preflight.Checks()
         env = {
             "DATA_BUCKET": "bucket",
@@ -209,8 +216,6 @@ class CheckRemoteTest(unittest.TestCase):
 
 
 class CheckQbittorrentTest(unittest.TestCase):
-    """qBittorrent must run libtorrent 2.x (a failure); older than MIN_LIBTORRENT_VERSION is only a warning."""
-
     def check(self, libtorrent_version):
         checks = preflight.Checks()
         env = {"QBITTORRENT_URL": "http://localhost:8080"}
@@ -256,7 +261,11 @@ class CheckTrackersTest(unittest.TestCase):
         return checks
 
     def test_enough_working_passes(self):
-        results = [("udp://a/announce", True, None), ("udp://b/announce", True, None), ("udp://c/announce", False, "timeout")]
+        results = [
+            ("udp://a/announce", True, None),
+            ("udp://b/announce", True, None),
+            ("udp://c/announce", False, "timeout"),
+        ]
         checks = self.check(results, min_working=2)
         self.assertEqual(checks.failed, 0)
 

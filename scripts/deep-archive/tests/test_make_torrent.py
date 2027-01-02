@@ -1,10 +1,5 @@
 """
-Tests for 05-make-torrent.py: the check that the content folder still matches the manifest before the torrent is
-hashed (content_problems), the progress lines while it is (hashing_progress), reading a file's modification time
-back out of a bencoded torrent (file_mtime_problems), and an end-to-end build-and-check (EndToEndTest) against a
-real tiny torrent, exercising build_torrent, load_torrent and check_torrent together, the same as main() does.
-
-Run from scripts/deep-archive/: python3 -m unittest discover -s tests (or make test-deep-archive).
+Tests for 05-make-torrent.py. Some of them make a small real torrent and need libtorrent.
 """
 
 import contextlib
@@ -75,7 +70,7 @@ class HashingProgressTest(unittest.TestCase):
         return [line.split(",")[0] for line in out.getvalue().splitlines()]
 
     def test_prints_once_all_pieces_are_done(self):
-        # libtorrent hashes in parallel, so pieces come back out of order: they're counted, not read as an index.
+        # libtorrent reports the pieces in any order.
         self.assertEqual(self.lines(3, [2, 0, 1], 3600), ["3/3 pieces"])
 
     def test_prints_every_interval(self):
@@ -85,7 +80,7 @@ class HashingProgressTest(unittest.TestCase):
 @unittest.skipUnless(LIBTORRENT, "libtorrent Python bindings aren't installed")
 class FileMtimeProblemsTest(unittest.TestCase):
     def build(self, files):
-        """files: {path: (size, mtime)}. A tiny real torrent's bencoded bytes, v1 only + modification_time."""
+        """Returns the bytes of a small real torrent. files is {path: (size, modification time)}."""
         with tempfile.TemporaryDirectory() as parent:
             name = "t"
             fs = lt.file_storage()
@@ -116,12 +111,7 @@ class FileMtimeProblemsTest(unittest.TestCase):
 
 @unittest.skipUnless(LIBTORRENT, "libtorrent Python bindings aren't installed")
 class EndToEndTest(unittest.TestCase):
-    """
-    Builds a tiny content folder (a couple of data files, plus the three root files, stood in for by plain files:
-    this doesn't need the signing pipeline), then runs it through build_torrent, load_torrent and check_torrent --
-    the same path main() takes from "Torrent" through "Check" -- and checks the result comes back clean. A second
-    pass changes a file afterwards and checks check_torrent catches it.
-    """
+    """Makes a small torrent with build_torrent, load_torrent and check_torrent, as main() does."""
 
     TORRENT_ID = "everef-eve-online-deep-archive-01"
     PIECE_SIZE = 16 * 1024
@@ -157,12 +147,11 @@ class EndToEndTest(unittest.TestCase):
         os.utime(full, (mtime, mtime))
 
     def build_and_check(self):
-        """Runs main()'s "Torrent" through "Check" steps on self.content_dir; returns check_torrent's v1 hash."""
+        """Returns the v1 info-hash from check_torrent."""
         root_mtimes = {name: int(os.path.getmtime(os.path.join(self.content_dir, name))) for name in self.root_names}
         expected_mtimes = {**self.mtimes, **root_mtimes}
         with patch.object(make_torrent, "PIECE_SIZE", self.PIECE_SIZE):
-            # fs must stay referenced until generate(): create_torrent only keeps a reference to it, not a copy
-            # (build_torrent's docstring).
+            # fs must stay alive until generate() returns (build_torrent).
             ct, fs, piece_size, num_pieces, _total_bytes = make_torrent.build_torrent(
                 lt, self.content_dir, self.TORRENT_ID, self.files, self.root_names, expected_mtimes, self.TRACKERS,
                 self.COMMENT, self.CREATOR,
@@ -205,9 +194,7 @@ class EndToEndTest(unittest.TestCase):
     def test_a_file_changed_on_disk_after_the_manifest_is_caught(self):
         with contextlib.redirect_stdout(io.StringIO()):
             self.build_and_check()
-        # The file on disk changed size, but self.files (standing in for the manifest) still has the old one:
-        # build_torrent embeds whatever's on disk now, but check_torrent compares it against self.files, not disk,
-        # and must catch the mismatch -- the same protection content_problems gives earlier in main(), independently.
+        # The torrent gets the size on disk, but the manifest (self.files) still has the old one.
         self._write("a/one.csv.bz2", 999, MTIME)
         with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit):
             self.build_and_check()

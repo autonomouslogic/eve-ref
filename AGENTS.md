@@ -24,12 +24,17 @@
 - When fixing a bug, write a test that reproduces it first. Confirm that it fails, then implement the fix and confirm that it passes.
 - Don't run tests that need external credentials, cloud resources, or paid services without asking first.
 
+## Attribution
+- Never add Claude or Claude Code attribution to commits, PR titles, PR descriptions, or comments.
+- That includes `Co-Authored-By: Claude ...` trailers, `🤖 Generated with [Claude Code](...)` lines, session links, and any other line naming Claude or Anthropic as an author or tool.
+- Before you publish a PR description or commit, check that the text has none of these.
+
 ## Commits
 - Use Conventional Commits: `type: summary` or `type(scope): summary`.
 - Use a single line. No body text, bullet points, or long explanations. Say what changed and why, briefly.
 - Use the imperative mood and a capitalized summary, under 72 characters. For example: `fix: Retry requests on server errors`.
 - Types: `feat` is a minor release. `fix` and `perf` are patch releases. `refactor`, `test`, `docs`, and `ci` don't release. `chore` covers tooling and dependency updates. Where automated release tooling is used, `!` or `BREAKING CHANGE` makes a major release. Check the repo's release config for anything else.
-- Don't add co-author trailers, session links, or attribution lines.
+- Don't add co-author trailers, session links, or attribution lines (see Attribution).
 
 ## Breaking changes
 - Changes that remove something, or alter behavior users rely on, need the maintainer's approval before you choose a commit type or open a PR.
@@ -38,7 +43,7 @@
 - Keep PRs focused. Don't include unrelated changes or drive-by reformatting.
 - Run the test and lint commands before opening a PR. If you can't run one here (no Docker daemon, no credentials), say so in the PR description. Don't claim it passed.
 - PR description: concise, no fluff. State the problem and the solution. Include evidence (test output, before and after). Assume the reader knows the existing code.
-- Don't add attribution lines such as "Generated with ..." to PR descriptions or comments.
+- Don't add attribution lines to PR descriptions or comments (see Attribution).
 - When you open a PR at the user's request, watch its CI pipeline until it finishes.
 - Reviews can arrive after you open a PR. Fix the real problems, reply to the comments, and resolve the threads you addressed.
 - Never merge a PR yourself, never enable auto-merge, and don't approve PRs.
@@ -71,8 +76,9 @@ EVE Ref (https://everef.net/) is a reference site for the game EVE Online. This 
 - **VuePress docs** (`docs/`) — published to docs.everef.net.
 - A **`database` Gradle subproject** — Flyway migrations + jOOQ code generation.
 - **`scripts/deep-archive/`** — a standalone, manually-run Python workflow (plus two bash signing steps; not part
-  of the Gradle build) that archives data.everef.net data into BitTorrent archives, seeded from a local copy. See
-  `scripts/deep-archive/README.md` for the operator process and `NOTES.md` for design notes.
+  of the Gradle build) that archives data.everef.net data into BitTorrent archives, seeded from a local copy, and a separate purge
+  (`d00`–`d03`) that deletes archived data from the site. See `scripts/deep-archive/README.md` for the operator
+  process and `NOTES.md` for design notes.
 
 ## Build & Test
 
@@ -84,9 +90,10 @@ Java build requires jOOQ classes to exist first. `make` targets that need them d
 generated jOOQ sources.
 
 - Full test suite: `make test` (Java + UI). Java only: `make test-java`. UI only: `make test-ui`.
-- Deep Archive scripts: `make test-deep-archive` runs the Python unit tests in `scripts/deep-archive/tests/`
-  (stdlib `unittest`, no packages needed) with the local `python3`, or in the `python:3.12-slim` image if there is
-  none. Not part of `make test`.
+- Deep Archive scripts: `make test-deep-archive` runs the tests in `scripts/deep-archive/tests/` (stdlib `unittest`)
+  with the local `python3`, or in the `python:3.12-slim` image if there is none. Not part of `make test`. Tests that
+  need `rclone` or the libtorrent Python bindings are skipped without them, including all of `test_steps.py`, which runs
+  every step against fakes. CI has both.
 - Single Java test: `./gradlew test --tests "com.autonomouslogic.everef.cli.SomeTest"`
   (run `make generate-database` first).
 - Format (required before committing): `make format` — runs `./gradlew spotlessApply` (palantir Java

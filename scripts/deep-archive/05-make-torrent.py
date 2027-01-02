@@ -1,54 +1,11 @@
 #!/usr/bin/env python3
 """
-make-torrent: a step of the EVE Ref Deep Archive workflow. Writes the torrent's README, copies in the signed
-checksum file, then makes the v1 .torrent and its file list, and checks both.
+Step 05 of the torrent workflow: makes the v1 .torrent and its file list.
 
-DRAFT. Writes $SEED_DIR/.staging/<ID>/<ID>-README.md, <ID>.sha256 and <ID>.sha256.minisig (copied in), and
-SCRATCH_DIR/<ID>.torrent, SCRATCH_DIR/<ID>.txt.
+First it checks that the staged files still match the manifest. Then it adds the README, the checksum file and its
+signature to the staging folder, builds the torrent, and checks the result. It reads every file, so it's slow.
 
-    05-make-torrent.py
-
-Needs 04-sign-sha256's completion file, and refuses to run twice (lib/workflow.py). Slow: hashes every piece of every
-file (hours for a full torrent), with a progress line every PROGRESS_INTERVAL seconds.
-
-First checks every manifest file in $SEED_DIR/.staging/<ID>/ still has the manifest's size and modification time
-(content_problems; NOTES.md "Known limitations"), so a file changed on disk since 03-load hashed it doesn't go into the
-torrent unnoticed. Then runs sha256sum -c on a random sample of SHA256_SAMPLE_SIZE files from the checksum file
-03-load wrote, index tarball included (lib/workflow.py's sample_sha256sums): a smoke test, not a full re-read, since
-03-load's own sha256sum -c already checked every byte once and libtorrent's piece hashing below checks it all again.
-Then:
-
-1. Render lib/README-template.md (ID, its two-digit number, cutoff) into $SEED_DIR/.staging/<ID>/<ID>-README.md.
-2. Verify SCRATCH_DIR/<ID>.sha256.minisig against SCRATCH_DIR/<ID>.sha256 (03-load, 04-sign-sha256) with minisign
-   and the public key in this checkout (lib/workflow.py's verify_signature), then copy both into
-   $SEED_DIR/.staging/<ID>/, so they end up inside the torrent too: neither is published standalone, so this is the
-   only way to check a file against them without a torrent client.
-3. Build the torrent from exactly the manifest's files plus the root files (README, .sha256, .sha256.minisig, the
-   index tarball) in the order of torrent_file_order (the root files first, the README the very first file, then the
-   data files sorted by path), with Python libtorrent 2.x: v1 only, PIECE_SIZE pieces, each file's modification
-   time included (the manifest's for a data file, the file's own for a root file), lib/trackers.py's fixed
-   GOOD_TRACKERS (one per tier, in order; 00-preflight already checked they answer), the comment
-   (lib/comment-template.txt with the ID's sequence number filled in), creator "EVE Ref (libtorrent <version>)", no
-   private flag, no web seed. v1 has no piece alignment, so there are no pad files (NOTES.md "Piece alignment").
-   Hashed from the staging folder's parent, SEED_DIR/.staging/, since the torrent's paths are "<ID>/...".
-4. Generate SCRATCH_DIR/<ID>.txt from the torrent's own file list, reloaded from the .torrent just written (not the
-   file_storage object that built it), the data files only, without the root folder.
-5. Reload the .torrent and the .txt from disk and check them: loads with libtorrent's default limits and within
-   MAX_TORRENT_BYTES; piece length PIECE_SIZE; v1 only (no v2 info-hash); name <ID>, not private, no web seeds;
-   trackers equal GOOD_TRACKERS, one per tier, in order; the comment; files = the manifest plus the root files, each
-   file's size and modification time, not just the total bytes. Prints the v1 info-hash and records it,
-   and the libtorrent version, in the completion file.
-
-Writes:
-    $SEED_DIR/.staging/<ID>/<ID>-README.md, <ID>.sha256, <ID>.sha256.minisig
-    SCRATCH_DIR/<ID>.torrent
-    SCRATCH_DIR/<ID>.txt
-    05-make-torrent.done     completion file
-
-Environment (or torrents.env, see lib/workflow.py):
-    SCRATCH_DIR, SEED_DIR
-
-Needs libtorrent 2.x and Docker (minisign).
+Writes SCRATCH_DIR/<ID>.torrent and SCRATCH_DIR/<ID>.txt.
 """
 
 import json
@@ -80,19 +37,19 @@ from workflow import (  # noqa: E402
     torrent_excluded,
     torrent_sequence,
     verify_signature,
+    write_text,
 )
 
 STEP = "make-torrent"
 README_TEMPLATE = os.path.join(os.path.dirname(os.path.realpath(__file__)), "lib", "README-template.md")
 CREATOR_PREFIX = "EVE Ref"
 LOG_SAMPLE = 20
-PROGRESS_INTERVAL = 30  # seconds between hashing progress lines
-SHA256_SAMPLE_SIZE = 1000  # smoke test, not a full check: 03-load already read every byte once
+PROGRESS_INTERVAL = 30  # seconds
+SHA256_SAMPLE_SIZE = 1000  # only a sample, because 03-load has checked every file
 
 
 def main():
-    # libtorrent's long calls (set_piece_hashes, generate) run in C++ and never return to Python to raise
-    # KeyboardInterrupt, so let Ctrl+C kill the process directly.
+    # Python can't raise KeyboardInterrupt while libtorrent hashes, so let Ctrl+C stop the process.
     signal.signal(signal.SIGINT, signal.SIG_DFL)
     import libtorrent as lt
 
@@ -139,7 +96,7 @@ def main():
     print(f"{len(trackers)} trackers")
 
     section("Torrent")
-    # A signature from an earlier run is of the old .torrent: remove it, so 06-sign-torrent has to sign this one.
+    # A signature from an earlier run is for the old .torrent.
     minisig_path = torrent_path + ".minisig"
     if os.path.exists(minisig_path):
         os.remove(minisig_path)
@@ -151,14 +108,12 @@ def main():
     print(comment)
     creator = f"{CREATOR_PREFIX} (libtorrent {lt.__version__})"
 
-    # fs (the file_storage) is unused from here on, but must stay referenced until generate(): create_torrent only
-    # keeps a reference to it, not a copy (build_torrent's docstring).
+    # fs must stay alive until generate() returns (build_torrent).
     ct, fs, piece_size, num_pieces, total_bytes = build_torrent(
         lt, content_dir, torrent_id, files, root_names, expected_mtimes, trackers, comment, creator
     )
     print(f"Hashing {fmt_count(num_pieces)} pieces ({fmt_bytes(total_bytes)})")
-    # file_storage's paths are "<ID>/...", so the base path for hashing is content_dir's parent (the staging
-    # folder, SEED_DIR/.staging/), not content_dir itself.
+    # The paths in the torrent start with "<ID>/", so the base path is the parent of content_dir.
     staging_root = os.path.dirname(content_dir)
     lt.set_piece_hashes(ct, staging_root, hashing_progress(num_pieces, piece_size))
     data = lt.bencode(ct.generate())
@@ -170,9 +125,7 @@ def main():
     print(f"Written: {torrent_path} ({fmt_bytes(len(data))})")
 
     section("Reloading")
-    # Everything from here on reads back the .torrent just written, rather than the file_storage object that built
-    # it: that's what a downloader sees, and the only copy that's safe to rely on if libtorrent ever changes what it
-    # does to file_storage internally (e.g. reordering files; NOTES.md "libtorrent" on 2.1's changes).
+    # The checks use the .torrent on disk, because that is what people download.
     ti = load_torrent(lt, torrent_path)
 
     section("File list")
@@ -187,10 +140,7 @@ def main():
     problems = file_list_problems("".join(p + "\n" for p in paths))
     if problems:
         fail(f"Generated file list is malformed: {problems[0]}")
-    tmp = txt_path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        f.writelines(p + "\n" for p in paths)
-    os.rename(tmp, txt_path)
+    write_text(txt_path, "".join(p + "\n" for p in paths))
     print(f"Written: {txt_path} ({fmt_count(len(paths))} data files)")
 
     section("Check")
@@ -211,7 +161,6 @@ def main():
             "torrent_bytes": len(data),
             "data_files": len(paths),
             "v1_info_hash": v1_hash,
-            "v2_info_hash": None,
             "trackers": trackers,
             "creator": creator,
             "libtorrent_version": lt.__version__,
@@ -224,8 +173,7 @@ def main():
 
 def hashing_progress(num_pieces, piece_size):
     """
-    A set_piece_hashes callback, which libtorrent calls once per piece hashed (not in piece order): prints the count,
-    rate and ETA every PROGRESS_INTERVAL seconds, and once all are done.
+    Returns a callback for set_piece_hashes that prints the progress. libtorrent calls it once per piece, in any order.
     """
     started = time.monotonic()
     state = {"done": 0, "printed": started}
@@ -248,25 +196,17 @@ def hashing_progress(num_pieces, piece_size):
 
 
 def torrent_file_order(torrent_id, files, root_names):
-    """
-    The paths (without the torrent's root folder) in the order they go into the torrent: the root files first, the
-    README the very first file of all, then the data files sorted by path.
-    """
+    """The paths in torrent order: the README, the other root files, then the data files sorted by path."""
     readme = f"{torrent_id}-README.md"
     return sorted(root_names, key=lambda name: (name != readme, name)) + sorted(files)
 
 
 def build_torrent(lt, content_dir, torrent_id, files, root_names, expected_mtimes, trackers, comment, creator):
     """
-    The create_torrent, set up and ready for set_piece_hashes: every manifest file plus the root files, in
-    torrent_file_order, each with its modification time (expected_mtimes, keyed by path without the torrent's root
-    folder); v1 only, PIECE_SIZE pieces, trackers one per tier, comment, creator, no private flag. Returns
-    (create_torrent, file_storage, piece_size, num_pieces, total_bytes).
+    Returns (create_torrent, file_storage, piece size, number of pieces, total bytes), ready for set_piece_hashes.
 
-    create_torrent only keeps a reference to the file_storage, not a copy (libtorrent's docs: "The file_storage and
-    torrent_info objects must stay alive for the entire duration of the create_torrent object"), so the caller must
-    keep the returned file_storage referenced for as long as it uses the create_torrent -- through set_piece_hashes
-    and generate() -- or the create_torrent is left holding a dangling reference.
+    Keep the file_storage alive until generate() returns. create_torrent only has a reference to it, and Python crashes
+    without it (NOTES.md "libtorrent").
     """
     fs = lt.file_storage()
     for path in torrent_file_order(torrent_id, files, root_names):
@@ -286,8 +226,7 @@ def build_torrent(lt, content_dir, torrent_id, files, root_names, expected_mtime
 
 
 def load_torrent(lt, torrent_path):
-    """Loads the .torrent with libtorrent's default limits, failing within MAX_TORRENT_BYTES check_torrent also
-    makes. Separate from check_torrent so the file list can be built from the same loaded torrent."""
+    """Loads the .torrent with the default limits of libtorrent."""
     size = os.path.getsize(torrent_path)
     if size > MAX_TORRENT_BYTES:
         fail(f".torrent is {fmt_count(size)} bytes, over MAX_TORRENT_BYTES ({fmt_count(MAX_TORRENT_BYTES)})")
@@ -304,8 +243,8 @@ def check_torrent(
     expected_mtimes,
 ):
     """
-    Checks the reloaded .torrent and the .txt against the manifest, the trackers, the comment and the piece size.
-    Fails listing every problem; returns the v1 info-hash.
+    Compares the .torrent and the .txt on disk with what they must contain. Fails with every problem. Returns the v1
+    info-hash.
     """
     problems = []
 
@@ -331,7 +270,7 @@ def check_torrent(
     if [t.tier for t in actual] != list(range(len(trackers))):
         problems.append(f"trackers aren't one per tier in order: tiers {[t.tier for t in actual]}")
     if ti.comment() != comment:
-        problems.append(f"comment doesn't match comment-template.txt rendered with the sequence number:\n{ti.comment()}")
+        problems.append(f"comment doesn't match comment-template.txt with the sequence number:\n{ti.comment()}")
 
     prefix = torrent_id + "/"
     storage = ti.files()
@@ -408,9 +347,8 @@ def check_torrent(
 
 def file_mtime_problems(data, expected_mtimes):
     """
-    "<path>: mtime <got>, expected <want>" for every file in the bencoded torrent bytes whose "mtime" differs from
-    expected_mtimes (keyed by path without the torrent's root folder), or is missing. Reads the raw bencoded
-    dictionary, not libtorrent's typed API, which doesn't expose a file's mtime once loaded.
+    Returns a problem for each file in the torrent with the wrong modification time. It reads the bencoded data, because
+    libtorrent doesn't return modification times.
     """
     import libtorrent as lt
 
@@ -429,7 +367,7 @@ def file_mtime_problems(data, expected_mtimes):
 
 
 def read_manifest(path, torrent_id):
-    """({path: size}, {path: modification time}) for the manifest's files; modification times as POSIX seconds."""
+    """Returns ({path: size}, {path: modification time})."""
     if not os.path.isfile(path):
         fail(f"Manifest not found: {path}")
     with open(path, encoding="utf-8") as f:
@@ -443,10 +381,7 @@ def read_manifest(path, torrent_id):
 
 
 def content_problems(content_dir, files, mtimes):
-    """
-    Manifest files missing from the content folder, or with another size or modification time than the manifest
-    records: a cheap check, before hashing, that nothing changed on disk since 03-load hashed it. Doesn't read the data.
-    """
+    """Finds manifest files that changed on disk, by size and modification time. It doesn't read the data."""
     problems = []
     for path in sorted(files):
         try:
@@ -462,24 +397,16 @@ def content_problems(content_dir, files, mtimes):
 
 
 def write_readme(path, torrent_id, cutoff):
-    """lib/README-template.md with {id}, {sequence} (the ID's two-digit number, e.g. 00) and {cutoff} filled in."""
     if not os.path.isfile(README_TEMPLATE):
         fail(f"README template not found: {README_TEMPLATE}")
     with open(README_TEMPLATE, encoding="utf-8") as f:
         template = f.read()
     text = template.format(id=torrent_id, sequence=f"{torrent_sequence(torrent_id):02d}", cutoff=cutoff)
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        f.write(text)
-    os.rename(tmp, path)
+    write_text(path, text)
 
 
 def copy_checksum_files(scratch_dir, content_dir, torrent_id):
-    """
-    Copies SCRATCH_DIR/<ID>.sha256 and its .minisig (03-load, 04-sign-sha256) into the torrent's content folder, so
-    they end up inside the torrent as root files. Returns (sha256_name, minisig_name). Fails if either is missing
-    (04-sign-sha256 needs to run first), or if the signature doesn't verify against the checksum file.
-    """
+    """Verifies the signature of the checksum file, then copies both into the content folder."""
     sha256_name = f"{torrent_id}.sha256"
     minisig_name = f"{sha256_name}.minisig"
     for name in (sha256_name, minisig_name):

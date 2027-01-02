@@ -1,16 +1,9 @@
 """
-Tests for lib/workflow.py's shared helpers: dataset/year classification (classify_path), the torrent comment
-(render_comment), timestamp formatting (iso/parse_iso), and the file list format (file_list_problems,
-site_path_problem). These are shared by 01-find, 03-load, 05-make-torrent, 09-publish, 12-check-before-delete and
-13-delete, so a regression here would hit every one of them.
-
-Run from scripts/deep-archive/: python3 -m unittest discover -s tests (or make test-deep-archive).
+Tests for lib/workflow.py.
 """
 
 import contextlib
-import gzip
 import io
-import json
 import os
 import re
 import sys
@@ -28,6 +21,7 @@ from workflow import (  # noqa: E402
     STEPS,
     classify_path,
     file_list_problems,
+    folder_of,
     format_torrent_id,
     index_tar_name,
     iso,
@@ -37,13 +31,14 @@ from workflow import (  # noqa: E402
     parse_iso,
     previous_scripted_step,
     print_env_overrides,
-    read_listing_gz,
+    qbittorrent_save_path,
     render_comment,
     root_file_names,
     site_path_problem,
     step_name,
     torrent_excluded,
     torrent_sequence,
+    write_text,
 )
 
 
@@ -83,7 +78,7 @@ class ClassifyPathTest(unittest.TestCase):
         self.assertEqual(classify_path("robots.txt"), (None, ""))
 
     def test_first_year_folder_wins(self):
-        # A year-looking directory inside the dataset name itself (not realistic, but the first match should win).
+        # The first folder that looks like a year counts.
         self.assertEqual(classify_path("a/2020/b/2021/file.json"), (2020, "a"))
 
 
@@ -139,7 +134,7 @@ class TorrentExcludedTest(unittest.TestCase):
     def test_config_rolled_up_history(self):
         self.assertTrue(self.excluded("structures/history/2026/2026-01-01/structures-2026-01-01_00-00-00.v2.json.bz2"))
         self.assertFalse(self.excluded("structures/history/structures-2023.tar.xz"))
-        # Too new to be rolled up yet: excluded until it is.
+        # This dataset has no rollups yet.
         self.assertTrue(self.excluded("military-campaigns/history/2026/2026-01-01/a.json.bz2"))
 
     def test_config_history_backfills(self):
@@ -170,6 +165,29 @@ class TorrentExcludedTest(unittest.TestCase):
         self.assertTrue(self.excluded("market-history/2019/market-history-2019-01-01.csv.bz2"))
         self.assertTrue(self.excluded("killmails/2019/killmails-2019-01-01.tar.bz2"))
         self.assertTrue(self.excluded("deep-archive/everef-eve-online-deep-archive-00.txt"))
+
+
+class FolderOfTest(unittest.TestCase):
+    def test_folder(self):
+        self.assertEqual(folder_of("a/b/c.json"), "a/b")
+
+    def test_site_root(self):
+        self.assertEqual(folder_of("index.json"), "")
+
+
+class WriteTextTest(unittest.TestCase):
+    def test_an_interrupted_write_keeps_the_old_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "x.done")
+            write_text(path, "old")
+            with self.assertRaises(TypeError):
+                write_text(path, None)
+            with open(path, encoding="utf-8") as f:
+                self.assertEqual(f.read(), "old")
+            write_text(path, "new")
+            with open(path, encoding="utf-8") as f:
+                self.assertEqual(f.read(), "new")
+            self.assertEqual(os.listdir(tmp), ["x.done"])
 
 
 class RenderCommentTest(unittest.TestCase):
@@ -245,7 +263,7 @@ class FileListProblemsTest(unittest.TestCase):
         self.assertIn("torrent ID", problem)
 
     def test_deep_archive_path(self):
-        self.assertIn("deep-archive/", site_path_problem("deep-archive/everef-eve-online-deep-archive-2024-01-01.torrent"))
+        self.assertIn("deep-archive/", site_path_problem("deep-archive/everef-eve-online-deep-archive-00.torrent"))
 
     def test_dot_segment(self):
         self.assertIn("segment", site_path_problem("a/../b.txt"))
@@ -279,7 +297,7 @@ class MergeConflictsTest(unittest.TestCase):
         self.assertIn("collide", problems[0])
 
     def test_unicode_normalisation_collision(self):
-        # "é" (e + combining acute) vs "é" (é precomposed): same text, different bytes.
+        # One has a combining accent and the other has a single character.
         problems = merge_conflicts(["a/café.txt", "a/café.txt"])
         self.assertEqual(len(problems), 1)
 
@@ -288,7 +306,7 @@ class MergeConflictsTest(unittest.TestCase):
         self.assertIn("already-archived", problems[0])
 
     def test_identical_path_in_both_is_not_a_conflict(self):
-        # Exact duplicates are the caller's own problem (already_archived), not merge_conflicts'.
+        # The caller checks for equal paths.
         self.assertEqual(merge_conflicts(["a/b.txt"], ["a/b.txt"]), [])
 
     def test_file_folder_clash_new_is_the_file(self):
@@ -306,39 +324,15 @@ class MergeConflictsTest(unittest.TestCase):
         self.assertEqual(len(problems), 1)
 
     def test_clash_between_two_existing_paths_is_not_reported(self):
-        # Already-archived paths are assumed clean with each other; only new paths matter here.
         self.assertEqual(merge_conflicts([], ["a/b", "a/b/c"]), [])
 
     def test_unrelated_paths_are_not_folder_conflicts(self):
         self.assertEqual(merge_conflicts(["a/b", "a/bc"]), [])
 
 
-class ReadListingGzTest(unittest.TestCase):
-    def test_reads_paths_written_by_find(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            path = os.path.join(tmp, "listing.jsonl.gz")
-            with gzip.open(path, "wt", encoding="utf-8") as f:
-                f.write(json.dumps({"path": "a/b.txt", "size": 1, "last_modified": "2024-01-01T00:00:00Z"}) + "\n")
-                f.write(json.dumps({"path": "c/d.txt", "size": 2, "last_modified": "2024-01-02T00:00:00Z"}) + "\n")
-            self.assertEqual(read_listing_gz(path), {"a/b.txt", "c/d.txt"})
-
-    def test_skips_blank_lines(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            path = os.path.join(tmp, "listing.jsonl.gz")
-            with gzip.open(path, "wt", encoding="utf-8") as f:
-                f.write(json.dumps({"path": "a/b.txt", "size": 1, "last_modified": "2024-01-01T00:00:00Z"}) + "\n")
-                f.write("\n")
-            self.assertEqual(read_listing_gz(path), {"a/b.txt"})
-
-
 class LoadEnvTest(unittest.TestCase):
-    """
-    Of all RCLONE_* settings, load_env keeps only the B2 key, so nothing left in the operator's shell (a filter, a
-    flag, another option for the remote) changes what rclone lists or deletes.
-    """
-
     def load(self, environ, env_file=None):
-        """The RCLONE_* settings after load_env, with this environment and torrents.env (None: no file)."""
+        """The RCLONE_* settings after load_env. env_file is the content of torrents.env, or None."""
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "torrents.env")
             if env_file is not None:
@@ -377,8 +371,21 @@ class LoadEnvTest(unittest.TestCase):
         self.assertIn("RCLONE_CONFIG_EVEREF_HARD_DELETE, RCLONE_EXCLUDE", out.getvalue())
 
 
+class QbittorrentSavePathTest(unittest.TestCase):
+    def save_path(self, value):
+        with patch.dict(os.environ, {"QBITTORRENT_SAVE_PATH": value}):
+            return qbittorrent_save_path("/seed")
+
+    def test_seed_dir_by_default(self):
+        self.assertEqual(self.save_path(""), "/seed")
+
+    def test_the_setting_wins_without_its_last_slash(self):
+        # qBittorrent reports save paths without it, and the checks compare them.
+        self.assertEqual(self.save_path("/downloads/"), "/downloads")
+
+
 class MinisignImageTest(unittest.TestCase):
-    """minisign's Docker image is pinned by digest, the same for verifying (lib/workflow.py) and signing (sign.sh)."""
+    """lib/workflow.py and lib/sign.sh must use the same pinned image."""
 
     def test_pinned_by_digest(self):
         self.assertRegex(MINISIGN_IMAGE, r"^jedisct1/minisign@sha256:[0-9a-f]{64}$")
@@ -390,10 +397,10 @@ class MinisignImageTest(unittest.TestCase):
 
 
 class StepsTest(unittest.TestCase):
-    """STEPS numbers the scripts and their completion files; the two must never drift apart."""
+    """The names of the scripts must match STEPS."""
 
     def scripts(self):
-        """step_name -> script file name, for every numbered .py and .sh script."""
+        """{step name: file name} for every step script."""
         names = os.listdir(os.path.join(HERE, ".."))
         return {name.rsplit(".", 1)[0]: name for name in names if re.match(r"^\d\d-.*\.(py|sh)$", name)}
 
@@ -406,7 +413,7 @@ class StepsTest(unittest.TestCase):
         self.assertEqual(len(self.scripts()), len([n for n in names if re.match(r"^\d\d-.*\.(py|sh)$", n)]))
 
     def test_bash_steps_wait_for_the_previous_scripted_step(self):
-        # lib/sign.sh can't read STEPS: each bash step names its previous step itself, in its sign_step call.
+        # The signing steps name their previous step themselves.
         for name, script in self.scripts().items():
             if not script.endswith(".sh"):
                 continue

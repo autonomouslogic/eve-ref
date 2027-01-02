@@ -1,56 +1,19 @@
 #!/usr/bin/env python3
 """
-publish: a step of the EVE Ref Deep Archive workflow. Uploads <ID>.torrent, <ID>.txt and <ID>.torrent.minisig to
-the bucket's deep-archive/, rebuilds everef-eve-online-deep-archive.xml from every published .torrent, and checks what
-data.everef.net serves for all of them.
+Step 09 of the torrent workflow: uploads the torrent to deep-archive/ and updates the RSS feed. It doesn't ask first.
 
-DRAFT. Shows the targets, then uploads without asking. Writes to the data bucket.
-
-    09-publish.py
-
-Needs 08-check-seed's completion file, and refuses to run twice (lib/workflow.py).
-
-1. Upload <ID>.torrent, <ID>.txt and <ID>.torrent.minisig to deep-archive/ with the right Content-Type (all three
-   from SCRATCH_DIR). The README, the checksum file and its signature stay inside the torrent only -- they're never
-   published standalone. <ID>.torrent.minisig (06-sign-torrent) lets someone verify the .torrent file itself,
-   against the minisign key published at /.well-known/minisign.pub, before loading it into a client. Before uploading,
-   verifies <ID>.torrent.minisig against <ID>.torrent with that key (lib/workflow.py's verify_signature), so a
-   signature left from before 05-make-torrent was redone is never published. Never overwrites: a file already
-   published must be byte-identical to the local one (an earlier attempt that failed later), and is then skipped;
-   the uploads themselves run with rclone --immutable.
-2. Rebuild everef-eve-online-deep-archive.xml (RSS 2.0, NOTES.md "Feed") in full, from every published .torrent in
-   deep-archive/ -- never from local state, so the bucket stays the single source of truth. Each torrent
-   is read with libtorrent: name (the ID), creation date, v1 info-hash (and v2, if the torrent has one: this isn't
-   assumed), data file count and bytes (the README, checksum file and signature excluded), trackers. Magnet links
-   carry the torrent's first MAGNET_TRACKERS trackers; newest first.
-3. Show the diff against what's published. Before uploading, save the published everef-eve-online-deep-archive.xml to
-   SCRATCH_DIR/feed-backup/feed-<UTC time>.xml.
-4. Check over HTTPS, never trusting the uploads' own result: <ID>.torrent, <ID>.txt and <ID>.torrent.minisig all
-   return 200 with the right Content-Type and exactly the local bytes; everef-eve-online-deep-archive.xml is served as
-   application/rss+xml, is valid XML and has an <item> with this torrent's v1 info-hash as its <guid>. Cloudflare
-   may serve the old feed for up to FEED_CACHE_MAX_AGE_SECONDS, so the checks retry until CHECK_TIMEOUT. If the
-   feed check over HTTPS fails, either the fetch itself (DNS, connection, timeout) or the content (no <item> for
-   this torrent yet: Cloudflare still serving a stale cached copy), double-checks the feed straight from the bucket
-   with rclone; if that copy is correct, it's just Cloudflare's cache catching up and doesn't block the step.
-5. Print this torrent's URL, v1 info-hash (and v2, if it has one), data size and file count (the README, checksum
-   file and its signature excluded), and full magnet link, for the next step (10, update-docs) to copy
-   into the docs site's deep-archive.md page.
-
-On the first workflow, also add the feed to a qBittorrent RSS reader and check the item shows up (manual, README).
-
-Writes, in SCRATCH_DIR:
-
-    feed-backup/feed-<UTC time>.xml   the everef-eve-online-deep-archive.xml published before this run (none on the first workflow)
-    09-publish.done                   completion file
-
-Environment (or torrents.env, see lib/workflow.py):
-    SCRATCH_DIR, DATA_BUCKET, RCLONE_CONFIG_EVEREF_ACCOUNT, RCLONE_CONFIG_EVEREF_KEY
-
-Needs rclone, libtorrent 2.x and Docker (minisign).
+1. Verifies the signature, then uploads <ID>.torrent, <ID>.txt and <ID>.torrent.minisig. It never replaces a published
+   file. Files from an earlier attempt are skipped if they are identical.
+2. Builds the feed again from all published torrents, and shows the change. The old feed is saved in
+   SCRATCH_DIR/feed-backup/.
+3. Checks what data.everef.net serves. It tries again for some minutes if a file isn't served yet. If Cloudflare still
+   has the old feed, the new one in the bucket is enough.
+4. Prints the values for the docs page.
 """
 
 import datetime
 import difflib
+import http.client
 import json
 import os
 import shutil
@@ -76,7 +39,6 @@ from workflow import (  # noqa: E402
     error,
     fail,
     fmt_bytes,
-    fmt_count,
     fmt_duration,
     fmt_size,
     join,
@@ -90,8 +52,7 @@ from workflow import (  # noqa: E402
 )
 
 STEP = "publish"
-# Magnet links carry the first trackers of the torrent's own list (ngosang's ranked best first, lib/trackers.py), to
-# keep them short.
+# Limits the length of the magnet links.
 MAGNET_TRACKERS = 10
 
 UPLOADS = (
@@ -101,14 +62,10 @@ UPLOADS = (
 )
 
 
-def source_path(workflow, name):
-    """Where an upload's local copy lives: all three (.torrent, .txt, .torrent.minisig) are in SCRATCH_DIR."""
-    return os.path.join(workflow.scratch_dir, name)
+FEED_NAME = "everef-eve-online-deep-archive.xml"
+FEED_CONTENT_TYPE = "application/rss+xml"
 
-
-# The HTTPS checks retry until they pass or this many seconds have gone by: long enough for Cloudflare's copy of the
-# old everef-eve-online-deep-archive.xml to expire.
-CHECK_TIMEOUT = FEED_CACHE_MAX_AGE_SECONDS + 60
+CHECK_TIMEOUT = 180  # seconds for a new file to show up
 CHECK_INTERVAL = 15  # seconds
 
 
@@ -128,16 +85,13 @@ def main():
     check_published(workflow, torrent_id, v1_hash, deep_archive)
 
     section("Torrent info - for the docs")
-    magnet = build_magnet(
-        own_entry["id"], own_entry["v1_info_hash"], own_entry["v2_info_hash"], own_entry["trackers"][:MAGNET_TRACKERS]
-    )
+    magnet = build_magnet(own_entry["id"], own_entry["v1_info_hash"], own_entry["trackers"][:MAGNET_TRACKERS])
     print(f"Torrent: [{torrent_id}.torrent]({torrent_url(torrent_id, 'torrent')})")
     print(f"Files: [{torrent_id}.txt]({torrent_url(torrent_id, 'txt')})")
     print(f"Cutoff: {cutoff}")
     print(f"Size: {fmt_size(own_entry['bytes'])}")
     print(f"Magnet: [Magnet]({magnet})")
     print(f"v1 infohash: {own_entry['v1_info_hash']}")
-    print(f"v2 infohash: {own_entry['v2_info_hash']}")
 
     workflow.complete(
         STEP,
@@ -147,7 +101,6 @@ def main():
             "torrents_in_feed": torrents,
             "feed_backup": feed_backup,
             "v1_info_hash": own_entry["v1_info_hash"],
-            "v2_info_hash": own_entry["v2_info_hash"],
             "data_bytes": own_entry["bytes"],
             "data_files": own_entry["files"],
             "magnet": magnet,
@@ -157,11 +110,12 @@ def main():
     ok(f"Publish OK for {torrent_id}")
 
 
-# Upload <ID>.torrent, <ID>.txt and <ID>.torrent.minisig.
+def source_path(workflow, name):
+    return os.path.join(workflow.scratch_dir, name)
 
 
 def upload_torrent(workflow, torrent_id, deep_archive):
-    """Uploads the .torrent, .txt and .torrent.minisig, never overwriting. Returns the remote paths uploaded by this run."""
+    """Uploads the files that aren't published yet. Returns their remote paths."""
     section("Torrent and file list: targets")
     uploads = []
     for name_fmt, content_type in UPLOADS:
@@ -174,7 +128,7 @@ def upload_torrent(workflow, torrent_id, deep_archive):
         if is_published(remote_path):
             with open(local, "rb") as f:
                 local_bytes = f.read()
-            if rclone_cat_bytes(remote_path) != local_bytes:
+            if read_remote(remote_path) != local_bytes:
                 fail(f"Already published with different content, never overwritten: {remote_path}")
             print("  already published by an earlier attempt, identical: skipped")
             continue
@@ -186,7 +140,7 @@ def upload_torrent(workflow, torrent_id, deep_archive):
     if uploads:
         section("Torrent and file list: uploading")
         for local, remote_path, content_type in uploads:
-            # --immutable: rclone itself refuses to replace a file that's already there with other content.
+            # With --immutable, rclone refuses to replace a file that has other content.
             rclone("copyto", local, remote_path, "--immutable", "--header-upload", f"Content-Type: {content_type}")
             print(f"Uploaded {remote_path}")
     return [u[1] for u in uploads]
@@ -204,18 +158,18 @@ def is_published(remote_path):
     return any(entry["Name"] == name for entry in json.loads(result.stdout))
 
 
-def rclone_cat_bytes(remote_path):
+def read_remote(remote_path):
+    """The content of a file in the bucket, without Cloudflare."""
+    print(f"rclone cat {remote_path}")
     result = subprocess.run(["rclone", "cat", remote_path], capture_output=True)
     if result.returncode != 0:
-        fail(f"rclone cat {remote_path} failed: exit code {result.returncode}")
+        lines = [line for line in result.stderr.decode(errors="replace").splitlines() if line.strip()]
+        fail(f"rclone cat {remote_path} failed: {lines[-1] if lines else f'exit code {result.returncode}'}")
     return result.stdout
 
 
-# Rebuild and upload everef-eve-online-deep-archive.xml.
-
-
 def publish_feed(workflow, torrent_id, deep_archive):
-    """Rebuilds the feed from the bucket and uploads it. Returns (torrent count, feed backup path, this torrent's own feed entry)."""
+    """Returns (number of torrents, path of the feed backup, feed entry of this torrent)."""
     section("Feed: published torrents")
     names = list_torrents(deep_archive)
     if torrent_id not in [n[: -len(".torrent")] for n in names]:
@@ -236,22 +190,22 @@ def publish_feed(workflow, torrent_id, deep_archive):
     own_entry = next(e for e in entries if e["id"] == torrent_id)
     feed_xml = build_feed(entries)
 
-    section("Feed: diff of everef-eve-online-deep-archive.xml")
-    old_xml = fetch_existing(deep_archive, "everef-eve-online-deep-archive.xml")
-    print_diff(old_xml, feed_xml, "everef-eve-online-deep-archive.xml")
+    section(f"Feed: diff of {FEED_NAME}")
+    old_xml = fetch_existing(deep_archive, FEED_NAME)
+    print_diff(old_xml, feed_xml, FEED_NAME)
 
     section("Feed: backup")
     feed_backup = backup_feed(workflow.scratch_dir, old_xml)
 
     section("Feed: uploading")
-    upload_text(workflow.scratch_dir, deep_archive, "everef-eve-online-deep-archive.xml", feed_xml, "application/rss+xml")
+    upload_text(workflow.scratch_dir, deep_archive, FEED_NAME, feed_xml, FEED_CONTENT_TYPE)
     return len(entries), feed_backup, own_entry
 
 
 def backup_feed(scratch_dir, old_xml):
-    """Saves the published everef-eve-online-deep-archive.xml as SCRATCH_DIR/feed-backup/feed-<UTC time>.xml. Returns its path, or None."""
+    """Saves the published feed. Returns the path, or None if there's no feed yet."""
     if old_xml is None:
-        print("No everef-eve-online-deep-archive.xml published yet: nothing to back up")
+        print(f"No {FEED_NAME} published yet: nothing to back up")
         return None
     backup_dir = os.path.join(scratch_dir, "feed-backup")
     os.makedirs(backup_dir, exist_ok=True)
@@ -259,7 +213,7 @@ def backup_feed(scratch_dir, old_xml):
     path = os.path.join(backup_dir, f"feed-{stamp}.xml")
     with open(path, "w", encoding="utf-8") as f:
         f.write(old_xml)
-    print(f"Saved the published everef-eve-online-deep-archive.xml to {path}")
+    print(f"Saved the published {FEED_NAME} to {path}")
     return path
 
 
@@ -279,7 +233,6 @@ def read_torrent(deep_archive, tmp_dir, name):
     torrent_id = ti.name()
     if not TORRENT_ID_RE.match(torrent_id):
         fail(f"{name}: torrent name {torrent_id!r} isn't a valid torrent ID")
-    hashes = ti.info_hashes()
     storage = ti.files()
     root_names = root_file_names(torrent_id)
     prefix = torrent_id + "/"
@@ -297,8 +250,7 @@ def read_torrent(deep_archive, tmp_dir, name):
     return {
         "id": torrent_id,
         "torrent_bytes": size,
-        "v1_info_hash": str(hashes.v1) if hashes.has_v1() else None,
-        "v2_info_hash": str(hashes.v2) if hashes.has_v2() else None,
+        "v1_info_hash": str(ti.info_hashes().v1),
         "pub_date": datetime.datetime.fromtimestamp(ti.creation_date(), datetime.timezone.utc),
         "files": files,
         "bytes": data_bytes,
@@ -307,19 +259,22 @@ def read_torrent(deep_archive, tmp_dir, name):
     }
 
 
-def torrent_url(torrent_id, name):
-    return f"{DATA_BASE_URL.rstrip('/')}/{DEEP_ARCHIVE_DIR}/{torrent_id}.{name}"
+def site_url(name):
+    return f"{DATA_BASE_URL.rstrip('/')}/{DEEP_ARCHIVE_DIR}/{name}"
+
+
+def torrent_url(torrent_id, suffix):
+    return site_url(f"{torrent_id}.{suffix}")
 
 
 def feed_description(torrent_id):
-    """e.g. everef-eve-online-deep-archive-03 -> "EVE Ref EVE Online Deep Archive #03"."""
     return f"EVE Ref EVE Online Deep Archive #{torrent_sequence(torrent_id):02d}"
 
 
 def build_feed(entries):
     items = []
-    for e in sorted(entries, key=lambda e: e["pub_date"], reverse=True):
-        magnet = build_magnet(e["id"], e["v1_info_hash"], e["v2_info_hash"], e["trackers"][:MAGNET_TRACKERS])
+    for e in sorted(entries, key=lambda e: (e["pub_date"], e["id"]), reverse=True):
+        magnet = build_magnet(e["id"], e["v1_info_hash"], e["trackers"][:MAGNET_TRACKERS])
         torrent_link = xml_escape.escape(torrent_url(e["id"], "torrent"))
         items.append(
             f"""    <item>
@@ -347,18 +302,15 @@ def build_feed(entries):
 """
 
 
-def build_magnet(torrent_id, v1_hash, v2_hash, trackers):
-    """The magnet link, with the name and trackers percent-encoded: a tracker URL's own ? or & mustn't split it."""
-    params = [f"xt=urn:btih:{v1_hash}"]
-    if v2_hash:
-        params.append(f"xt=urn:btmh:1220{v2_hash}")
-    params.append(f"dn={urllib.parse.quote(torrent_id, safe='')}")
+def build_magnet(torrent_id, v1_hash, trackers):
+    """The name and the trackers are percent-encoded, because a tracker URL can contain ? or &."""
+    params = [f"xt=urn:btih:{v1_hash}", f"dn={urllib.parse.quote(torrent_id, safe='')}"]
     params += [f"tr={urllib.parse.quote(t, safe='')}" for t in trackers]
     return "magnet:?" + "&".join(params)
 
 
 def fetch_existing(deep_archive, name):
-    """The published file's text, or None if there isn't one."""
+    """The text of the published file, or None."""
     remote_path = join(deep_archive, name)
     if not is_published(remote_path):
         return None
@@ -394,40 +346,15 @@ def upload_text(scratch_dir, deep_archive, name, text, content_type):
     print(f"Uploaded {join(deep_archive, name)}")
 
 
-# Check what data.everef.net serves.
-
-
 def check_published(workflow, torrent_id, v1_hash, deep_archive):
-    """Checks all published files over HTTPS, retrying until they pass or CHECK_TIMEOUT. Fails listing what's still
-    wrong. If the feed check over HTTPS fails -- the fetch itself (DNS, connection, timeout) or the content
-    (Cloudflare still serving a stale cached copy without this torrent's <item>) -- double-checks the feed straight
-    from the bucket with rclone: if that copy is correct, the feed was published fine and it's just Cloudflare's
-    cache catching up, so this doesn't block the step."""
+    """Checks the published files over HTTPS until they're right or CHECK_TIMEOUT is over."""
     section("Checking what data.everef.net serves")
-    base = DATA_BASE_URL.rstrip("/") + f"/{DEEP_ARCHIVE_DIR}"
     deadline = time.monotonic() + CHECK_TIMEOUT
     while True:
         problems = []
         for name_fmt, content_type in UPLOADS:
-            name = name_fmt.format(id=torrent_id)
-            problems += check_file(f"{base}/{name}", source_path(workflow, name), content_type)
-        feed_url = f"{base}/everef-eve-online-deep-archive.xml"
-        try:
-            status, headers, body = fetch(feed_url)
-        except urllib.error.URLError as e:
-            feed_problems = [f"everef-eve-online-deep-archive.xml: {e.reason}"]
-        else:
-            feed_problems = check_status(status, headers, body, "everef-eve-online-deep-archive.xml", "application/rss+xml")
-            if body:
-                feed_problems += check_feed_item(body, torrent_id, v1_hash)
-        if feed_problems:
-            warning(f"{feed_url}: {feed_problems[0]}; checking the bucket directly instead")
-            bucket_body = fetch_from_bucket(join(deep_archive, "everef-eve-online-deep-archive.xml"))
-            bucket_problems = check_feed_item(bucket_body, torrent_id, v1_hash) if bucket_body else feed_problems
-            if bucket_problems:
-                problems += bucket_problems
-            else:
-                print("Feed is correct in the bucket; Cloudflare is still serving a stale cached copy")
+            problems += check_file(source_path(workflow, name_fmt.format(id=torrent_id)), content_type)
+        problems += check_feed(torrent_id, v1_hash, deep_archive)
         if not problems:
             print("All published files are served as published")
             return
@@ -435,36 +362,59 @@ def check_published(workflow, torrent_id, v1_hash, deep_archive):
             for problem in problems:
                 error(f"  {problem}")
             fail(f"{len(problems)} problems with what data.everef.net serves, after {CHECK_TIMEOUT}s")
-        warning(f"{len(problems)} problems, e.g. {problems[0]}; retrying in {CHECK_INTERVAL}s (Cloudflare cache)")
+        warning(f"{len(problems)} problems, e.g. {problems[0]}; retrying in {CHECK_INTERVAL}s")
         time.sleep(CHECK_INTERVAL)
 
 
-def fetch(url):
-    """GETs url. Raises urllib.error.URLError if the request itself fails (DNS, connection, timeout): the caller
-    decides whether that's fatal."""
+def check_file(local_path, content_type):
+    with open(local_path, "rb") as f:
+        local_bytes = f.read()
+    name = os.path.basename(local_path)
+    body, problems = fetch(name, content_type)
+    if not problems and body != local_bytes:
+        return [f"{name}: served bytes don't match {local_path} ({len(body)} vs {len(local_bytes)} bytes)"]
+    return problems
+
+
+def check_feed(torrent_id, v1_hash, deep_archive):
+    """An old feed isn't a problem if the bucket has the new one, because Cloudflare replaces it in some minutes."""
+    body, problems = fetch(FEED_NAME, FEED_CONTENT_TYPE)
+    if problems:
+        return problems
+    problems = check_feed_item(body, torrent_id, v1_hash)
+    if not problems:
+        return []
+    warning(f"{problems[0]}; checking the bucket directly instead")
+    problems = check_feed_item(read_remote(join(deep_archive, FEED_NAME)), torrent_id, v1_hash)
+    if not problems:
+        print("Feed is correct in the bucket; Cloudflare is still serving a stale cached copy")
+    return problems
+
+
+def fetch(name, expected_content_type):
+    """Returns (content, problems) for a file in deep-archive/ on the site."""
+    url = site_url(name)
     print(f"GET {url}")
     try:
         with urllib.request.urlopen(url, timeout=60) as response:
-            return response.status, response.headers, response.read()
+            content_type = response.headers.get("Content-Type") or ""
+            body = response.read()
     except urllib.error.HTTPError as e:
-        return e.code, e.headers, None
-
-
-def check_status(status, headers, body, name, expected_content_type):
-    if status != 200:
-        return [f"{name}: HTTP {status}"]
-    content_type = (headers.get("Content-Type") or "").strip()
+        return None, [f"{name}: HTTP {e.code}"]
+    except (OSError, http.client.HTTPException) as e:
+        return None, [f"{name}: {getattr(e, 'reason', e)}"]
     print(f"  200 {content_type}, {len(body)} bytes")
-    if media_type(content_type) != media_type(expected_content_type):
-        return [f"{name}: Content-Type {content_type!r}, expected {expected_content_type!r}"]
-    return []
+    return body, content_type_problems(name, content_type, expected_content_type)
+
+
+def content_type_problems(name, served, expected):
+    if media_type(served) == media_type(expected):
+        return []
+    return [f"{name}: Content-Type {served!r}, expected {expected!r}"]
 
 
 def media_type(content_type):
-    """
-    A Content-Type as (type, {parameter: value}), lowercased, so equivalent spellings compare equal: the site serves
-    "text/plain;charset=utf-8" for an upload with "text/plain; charset=utf-8".
-    """
+    """Returns (type, {parameter: value}) in lower case, so that different spellings compare equal."""
     main, *params = content_type.split(";")
     parsed = {}
     for param in params:
@@ -473,42 +423,14 @@ def media_type(content_type):
     return main.strip().lower(), parsed
 
 
-def fetch_from_bucket(remote_path):
-    """Reads a file's bytes straight from the bucket with `rclone cat`, bypassing Cloudflare entirely: the fallback
-    when the HTTPS fetch of the feed can't even reach Cloudflare. Fails with rclone's last error line."""
-    print(f"rclone cat {remote_path}")
-    try:
-        result = subprocess.run(["rclone", "cat", remote_path], capture_output=True)
-    except FileNotFoundError:
-        fail("rclone is not installed")
-    if result.returncode != 0:
-        lines = [line for line in result.stderr.decode(errors="replace").splitlines() if line.strip()]
-        fail(f"rclone cat {remote_path} failed: {lines[-1] if lines else f'exit code {result.returncode}'}")
-    return result.stdout
-
-
-def check_file(url, local_path, expected_content_type):
-    with open(local_path, "rb") as f:
-        local_bytes = f.read()
-    try:
-        status, headers, body = fetch(url)
-    except urllib.error.URLError as e:
-        fail(f"{url}: {e.reason}")
-    name = url.rsplit("/", 1)[-1]
-    problems = check_status(status, headers, body, name, expected_content_type)
-    if body is not None and body != local_bytes:
-        problems.append(f"{name}: served bytes don't match {local_path} ({len(body)} vs {len(local_bytes)} bytes)")
-    return problems
-
-
 def check_feed_item(body, torrent_id, v1_hash):
     try:
         root = ET.fromstring(body)
     except ET.ParseError as e:
-        return [f"everef-eve-online-deep-archive.xml: not valid XML: {e}"]
+        return [f"{FEED_NAME}: not valid XML: {e}"]
     guids = {item.findtext("guid") for item in root.iter("item")}
     if v1_hash not in guids:
-        return [f"everef-eve-online-deep-archive.xml: no <item> with guid {v1_hash} ({torrent_id})"]
+        return [f"{FEED_NAME}: no <item> with guid {v1_hash} ({torrent_id})"]
     print(f"  <item> with guid {v1_hash} found")
     return []
 

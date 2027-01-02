@@ -1,58 +1,13 @@
 #!/usr/bin/env python3
 """
-seed: a step of the EVE Ref Deep Archive workflow. Moves the torrent's staged content folder,
-SEED_DIR/.staging/<ID>/, into the merged SEED_DIR tree (NOTES.md "Merged seed directory"), then adds the torrent to
-qBittorrent with content layout NoSubfolder, so it checks the files at their site paths, directly under SEED_DIR,
-instead of downloading them.
+Step 07 of the torrent workflow: moves the staged files into SEED_DIR and adds the torrent to qBittorrent.
 
-DRAFT. Writes SEED_DIR/.torrents/, merges SEED_DIR/.staging/<ID>/ into SEED_DIR itself (never copies: every file is
-hard-linked, then the staging copy is removed), and writes to qBittorrent and SCRATCH_DIR.
+It links each file to its site path in SEED_DIR, checks the links, then removes the staged copies (lib/merge.py). An
+existing file is never replaced. If it fails or is interrupted, run it again. A torrent that is already in qBittorrent
+isn't added again.
 
-    07-seed.py
-
-Needs 06-sign-torrent's completion file, and refuses to run twice (lib/workflow.py).
-
-1. Verify SCRATCH_DIR/<ID>.torrent.minisig (lib/workflow.py's verify_signature), then copy the .torrent and its
-   signature into SEED_DIR/.torrents/ (already there, identically, if this is a resumed run).
-2. Load the .torrent, check its name and v1 info-hash match 05-make-torrent's, and read every file's path (relative
-   to the torrent's own root folder -- BEP 3's "files" list already is), size and modification time straight from
-   its raw bencoded info dict (read_torrent_entries; libtorrent's typed API doesn't expose mtime once loaded). v1
-   only has no pad files to filter out (NOTES.md "Piece alignment").
-3. Build the merge plan (lib/merge.py's build_plan): for every file, stat it in the staging folder and record its
-   (dev, ino) there, failing if it's missing or doesn't match the torrent's size/modification time. Saved to
-   SCRATCH_DIR/merge-plan.json so a later run can resume once staging files start being removed (step 5) and can no
-   longer be stat'd to rebuild the plan.
-4. Hard-link every file from the staging folder to its site path directly under SEED_DIR (root files -- the README,
-   checksum file, its signature, the index tarball -- have no further path segments, so they land at SEED_DIR's own
-   root; data files land at their data.everef.net path). Never overwrites an existing target (lib/merge.py's
-   link_all): a target that's already there must be the very file just linked (resuming), or this fails -- a real
-   collision 01-find's merge_conflicts should have already ruled out.
-5. Verify every target (lib/merge.py's verify_all), then remove the staging copies (lib/merge.py's unlink_staging:
-   never the last copy of a file) and the now-empty staging folder.
-6. Add the .torrent to qBittorrent with save path QBITTORRENT_SAVE_PATH (SEED_DIR as qBittorrent sees it; SEED_DIR
-   itself if not set), automatic torrent management off, content layout NoSubfolder (the files are already directly
-   under the save path, step 4 having merged them out of the torrent's own root folder).
-7. Read the torrent's files back from qBittorrent (torrents/files) and check their names are exactly step 2's
-   relative paths, with no root folder: confirms NoSubfolder actually took.
-8. Wait for qBittorrent to report the torrent. Super seeding is left off (NOTES.md "Super seeding"). No recheck is
-   triggered: qBittorrent checks the files when the torrent is added.
-
-If qBittorrent's resume data for this torrent is ever lost and it has to be re-added, it must be re-added with
-content layout NoSubfolder, never Original (qBittorrent's own default): Original would look for the files under
-SEED_DIR/<ID>/, which no longer exists once this step has run, and the torrent would show as 0% downloaded. No data
-is lost -- the files are still at their site paths -- but the re-add has to ask for NoSubfolder by hand.
-
-Writes:
-    SEED_DIR/.torrents/<ID>.torrent, <ID>.torrent.minisig
-    SEED_DIR/<every torrent path, merged, no root folder>
-    SCRATCH_DIR/merge-plan.json
-    07-seed.done             completion file
-
-Environment (or torrents.env, see lib/workflow.py):
-    SCRATCH_DIR, SEED_DIR, QBITTORRENT_URL, QBITTORRENT_API_KEY
-    QBITTORRENT_SAVE_PATH   optional: SEED_DIR as qBittorrent sees it, if different (e.g. qBittorrent in Docker)
-
-Needs libtorrent 2.x.
+The torrent must have the content layout NoSubfolder. With Original, qBittorrent doesn't find the files and starts to
+download (NOTES.md "Merged seed directory").
 """
 
 import filecmp
@@ -64,8 +19,8 @@ import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "lib"))
 import merge  # noqa: E402
+import seed_dir  # noqa: E402
 from qbittorrent import Client, QbittorrentError  # noqa: E402
-from qbittorrent import torrent_id as qbittorrent_torrent_id  # noqa: E402
 from workflow import (  # noqa: E402
     Workflow,
     error,
@@ -77,10 +32,12 @@ from workflow import (  # noqa: E402
     qbittorrent_settings,
     section,
     verify_signature,
+    warning,
+    write_text,
 )
 
 STEP = "seed"
-WAIT_TIMEOUT = 60  # seconds, for qBittorrent to report the torrent after adding it
+WAIT_TIMEOUT = 60  # seconds for a new torrent to show up in qBittorrent
 WAIT_INTERVAL = 2
 LOG_SAMPLE = 20
 
@@ -90,9 +47,7 @@ def main():
     workflow = Workflow()
     workflow.begin(STEP)
     torrent_id = workflow.torrent_id()
-    make_torrent = workflow.read_done("make-torrent")
-    v1_hash = make_torrent["summary"]["v1_info_hash"]
-    qbittorrent_id = qbittorrent_torrent_id(v1_hash, make_torrent["summary"]["v2_info_hash"])
+    v1_hash = workflow.read_done("make-torrent")["summary"]["v1_info_hash"]
     torrent_path = os.path.join(workflow.scratch_dir, f"{torrent_id}.torrent")
     content_dir = workflow.content_dir(torrent_id)
 
@@ -107,7 +62,8 @@ def main():
 
     section("Torrent entries")
     check_torrent_identity(torrent_path, torrent_id, v1_hash)
-    entries = read_torrent_entries(torrent_path)
+    _name, files = seed_dir.read_torrent_entries(torrent_path)
+    entries = [(path, size, mtime) for path, (size, mtime) in files.items()]
     print(f"{fmt_count(len(entries))} files in the torrent (data and root files)")
 
     section("Merge plan")
@@ -130,10 +86,9 @@ def main():
     except merge.MergeError as e:
         fail(str(e))
     merge.remove_empty_staging_dirs(content_dir)
-    print(
-        f"Linked {fmt_count(len(plan))} files into {workflow.seed_dir}, removed {fmt_count(len(removed))} staging "
-        f"copies, {content_dir} gone"
-    )
+    print(f"Linked {fmt_count(len(plan))} files into {workflow.seed_dir}")
+    print(f"Removed {fmt_count(len(removed))} staging copies")
+    report_leftovers(content_dir)
 
     section("qBittorrent")
     url, api_key = qbittorrent_settings()
@@ -144,32 +99,15 @@ def main():
         fail(f"Can't reach qBittorrent at {url}: {e}")
     print(f"{url}: qBittorrent {version}")
 
-    print(f"qBittorrent's torrent ID: {qbittorrent_id} (the v2 info-hash, truncated)")
-    try:
-        existing = client.info(qbittorrent_id)
-    except QbittorrentError as e:
-        fail(f"Can't read the torrents in qBittorrent: {e}")
-    if existing is not None:
-        fail(f"Torrent {qbittorrent_id} is already in qBittorrent: remove it by hand first if this is a redo")
-
     section("Add torrent")
     save_path = qbittorrent_save_path(workflow.seed_dir)
-    print(f"Adding {torrent_path}, save path {save_path}, content layout NoSubfolder")
-    try:
-        client.add_torrent_file(torrent_path, save_path, "NoSubfolder")
-    except QbittorrentError as e:
-        fail(f"Adding the torrent failed: {e}")
-
-    try:
-        info = wait_for(client, qbittorrent_id)
-    except QbittorrentError as e:
-        fail(f"Can't read the torrent back from qBittorrent: {e}")
-    if info is None:
-        fail(f"qBittorrent didn't report {qbittorrent_id} within {WAIT_TIMEOUT}s")
-    print(f"Added: state {info['state']}, {info['num_seeds']} seeds reported")
+    info = add_torrent(client, v1_hash, torrent_path, save_path)
+    print(f"{v1_hash}: state {info['state']}, {info['num_seeds']} seeds reported")
 
     section("Read back")
-    check_no_subfolder(client, qbittorrent_id, entries)
+    if info["save_path"] != save_path:
+        fail(f"qBittorrent has the torrent with the save path {info['save_path']}, expected {save_path}")
+    check_no_subfolder(client, v1_hash, entries)
     print(f"qBittorrent reports {fmt_count(len(entries))} files with no subfolder, matching the merged layout")
 
     print("qBittorrent checks the files itself when a torrent is added. Run 08-check-seed once it reaches 100%.")
@@ -179,7 +117,6 @@ def main():
         torrent_id,
         {
             "info_hash": v1_hash,
-            "qbittorrent_id": qbittorrent_id,
             "save_path": save_path,
             "content_layout": "NoSubfolder",
             "merged_files": len(plan),
@@ -190,10 +127,7 @@ def main():
 
 
 def copy_torrent_files(torrents_dir, scratch_dir, torrent_id):
-    """
-    Copies <ID>.torrent and its .minisig from SCRATCH_DIR into SEED_DIR/.torrents/. If already there (an earlier,
-    interrupted run having copied them), they must be byte-identical to what's being copied now, or this fails.
-    """
+    """Copies the .torrent and its signature to SEED_DIR/.torrents/. Fails if a different copy is there."""
     for name in (f"{torrent_id}.torrent", f"{torrent_id}.torrent.minisig"):
         src = os.path.join(scratch_dir, name)
         dst = os.path.join(torrents_dir, name)
@@ -209,7 +143,7 @@ def copy_torrent_files(torrents_dir, scratch_dir, torrent_id):
 
 
 def check_torrent_identity(torrent_path, torrent_id, expected_v1_hash):
-    """The .torrent's name and v1 info-hash match what 05-make-torrent recorded, before anything is merged from it."""
+    """Checks that this is the torrent that 05-make-torrent made."""
     import libtorrent as lt
 
     ti = lt.torrent_info(torrent_path)
@@ -220,30 +154,10 @@ def check_torrent_identity(torrent_path, torrent_id, expected_v1_hash):
         fail(f"{torrent_path}: v1 info-hash {v1_hash}, expected {expected_v1_hash} (05-make-torrent's)")
 
 
-def read_torrent_entries(torrent_path):
-    """
-    (relative path, size, modification time) for every file in a .torrent (root files and data files alike),
-    straight from its raw bencoded info dict: BEP 3's "files" list paths are already relative to the torrent's own
-    name/root folder, so there's no prefix left to strip. libtorrent's typed torrent_info doesn't expose a file's
-    mtime once loaded (NOTES.md "libtorrent"), hence reading the raw dict instead.
-    """
-    import libtorrent as lt
-
-    with open(torrent_path, "rb") as f:
-        data = f.read()
-    info = lt.bdecode(data)[b"info"]
-    entries = []
-    for file_e in info[b"files"]:
-        path = "/".join(part.decode("utf-8") for part in file_e[b"path"])
-        entries.append((path, file_e[b"length"], file_e[b"mtime"]))
-    return entries
-
-
 def load_or_build_plan(plan_path, content_dir, seed_dir, entries):
     """
-    The merge plan from SCRATCH_DIR/merge-plan.json if an earlier run already built one (trusted as is: by the time
-    it exists, files may already have been unlinked from the staging folder and can no longer be stat'd to rebuild
-    it), or built fresh from entries and saved there.
+    Returns the saved merge plan from an earlier run, or builds and saves a new one. The plan can't be built again after
+    files have left the staging folder.
     """
     if os.path.isfile(plan_path):
         with open(plan_path, encoding="utf-8") as f:
@@ -252,17 +166,41 @@ def load_or_build_plan(plan_path, content_dir, seed_dir, entries):
         plan = merge.build_plan(content_dir, seed_dir, entries)
     except merge.MergeError as e:
         fail(str(e))
-    tmp = plan_path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(plan, f, indent=2, sort_keys=True)
-    os.rename(tmp, plan_path)
+    write_text(plan_path, json.dumps(plan, indent=2, sort_keys=True))
     return plan
 
 
-def check_no_subfolder(client, qbittorrent_id, entries):
-    """qBittorrent's torrents/files reports exactly entries' relative paths: NoSubfolder actually took."""
+def report_leftovers(content_dir):
+    """Warns about staged files that aren't in the torrent. The next 00-preflight stops if they're still there."""
+    if not os.path.exists(content_dir):
+        return
+    warning(f"{content_dir} still has files that aren't in the torrent: remove them by hand, e.g.")
+    leftovers = [os.path.join(folder, name) for folder, _folders, names in os.walk(content_dir) for name in names]
+    for path in sorted(leftovers)[:LOG_SAMPLE]:
+        warning(f"  {path}")
+
+
+def add_torrent(client, v1_hash, torrent_path, save_path):
+    """Adds the torrent, unless an earlier run did. Returns its info from qBittorrent."""
     try:
-        reported = client.files(qbittorrent_id)
+        info = client.info(v1_hash)
+        if info is not None:
+            print("Already in qBittorrent from an earlier run, not added again")
+            return info
+        print(f"Adding {torrent_path}, save path {save_path}, content layout NoSubfolder")
+        client.add_torrent_file(torrent_path, save_path, "NoSubfolder")
+        info = wait_for(client, v1_hash)
+    except QbittorrentError as e:
+        fail(f"Can't add the torrent to qBittorrent: {e}")
+    if info is None:
+        fail(f"qBittorrent didn't report {v1_hash} within {WAIT_TIMEOUT}s")
+    return info
+
+
+def check_no_subfolder(client, v1_hash, entries):
+    """Checks that qBittorrent uses the NoSubfolder layout."""
+    try:
+        reported = client.files(v1_hash)
     except QbittorrentError as e:
         fail(f"Can't read the torrent's files back from qBittorrent: {e}")
     reported_names = sorted(f["name"].replace("\\", "/") for f in reported)
