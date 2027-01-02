@@ -2,7 +2,8 @@
 
 Produces the [market history dataset](../datasets/market-history.md).
 
-This job runs daily after downtime and takes almost all day to complete.
+This job runs once a day, starting at 11:15, right after downtime.
+It takes 22 to 23 hours to complete and has a maximum runtime of 23 hours 45 minutes.
 This is due to the ESI market history endpoint being rate limited to 300 requests per minute (5 per second)
 and that each region-type pair has to be requested individually.
 There are roughly 1.7 million valid region-type pairs to try, with the crawler trying about 380k each day.
@@ -22,9 +23,9 @@ Instead, the following "sources" are implemented to try and intelligently explor
 
 * `HistoryRegionTypeSource` looks at the market history for the past 450 days. Any region-type pairs present in the history at any point will be tried again. These pairs are checked in market cap order, so highly traded items are checked first.
 * `ActiveOrdersRegionTypeSource` queries the [active types market endpoint](https://esi.evetech.net/ui/#/operations/Market/get_markets_region_id_types) for each region.
-* `HistoricalOrdersRegionTypeSource` looks at [market order snapshots](../datasets/market-orders.md) for the past 30 days. It downloads a random file for each day. This has a similar effect as active types, but looking into the past. 
-* `TopTradedRegionTypeSource` also looks at market history for the past 450 days, but identifies the top market cap types and ensures those types are checked in every region.
-* `ExplorerRegionTypeSource` takes all 1.7 million pairs and groups them into 100 buckets, trying a different bucket each day. This guarantees that we're exploring the entire space at regular intervals.
+* `HistoricalOrdersRegionTypeSource` looks at [market order snapshots](../datasets/market-orders.md) for the past 7 days (`ESI_MARKET_HISTORY_SNAPSHOT_LOOKBACK`). It downloads a random file for each day. This has a similar effect as active types, but looking into the past. 
+* `TopTradedRegionTypeSource` also looks at market history for the past 450 days, but identifies the top market cap types and ensures those types are checked in every region. It stops after 30 minutes (`MARKET_HISTORY_TOP_TRADED_MAX_TIME`).
+* `ExplorerRegionTypeSource` takes all 1.7 million pairs and groups them into 150 buckets (`ESI_MARKET_HISTORY_EXPLORATION_GROUPS`), trying a different bucket each day. This guarantees that we're exploring the entire space at regular intervals.
 
 ## Additional sources on 2023-10-02
 The run on 2023-10-02 saw the introduction of `HistoricalOrdersRegionTypeSource`, `TopTradedRegionTypeSource`, and `ExplorerRegionTypeSource`.
@@ -139,3 +140,48 @@ Source ExplorerRegionTypeSource: hit 14 of 13893 pairs - 0.1%
 
 Active orders still sees a lot of hits, which makes sense since it's a view into the active market.
 Explorer has dropped from 1.2% to 0.1%, which means that strategy is working.
+
+## Changes on 2026-09-18
+The job used to retry every hour from 11:15 to 15:15 because of scrape problems.
+Those problems are fixed, so the job now starts once a day and always begins right after downtime.
+The related scrape fix is [#1113](https://github.com/autonomouslogic/eve-ref/pull/1113), merged on 2026-09-17.
+
+The maximum runtime is 23 hours 45 minutes.
+The job should finish within 30 hours.
+The limit stops a run before the next day's run starts.
+
+Before these changes, the estimated runtime in the logs was about 22 hours, and the actual runtime was 24 to 25 hours.
+The estimate is usually 2 to 3 hours short of the actual runtime.
+
+These settings changed after the test run on 2026-09-18:
+
+| Setting | Default | Current | Effect |
+| --- | --- | --- | --- |
+| `ESI_MARKET_HISTORY_SNAPSHOT_LOOKBACK` | `P30D` | `P7D` | Shorter snapshot lookback for `HistoricalOrdersRegionTypeSource`. |
+| `ESI_MARKET_HISTORY_EXPLORATION_GROUPS` | `100` | `150` | Saves about 22 minutes per run. A full sweep of the space takes 150 days. |
+| `MARKET_HISTORY_TOP_TRADED_MAX_TIME` | `PT2H` | `PT30M` | Saves about 1.5 hours per run. |
+
+With these settings, the test run on 2026-09-18 estimated 21 hours 12 minutes.
+Adding the usual two hours of overrun gives about 23 hours 12 minutes, which is about half an hour short of the 23 hour 45 minute limit.
+The job now runs reliably in 22 to 23 hours, starting right after downtime.
+
+Test run on 2026-09-18:
+```
+HistoryRegionTypeSource returned 299043 pairs, adding 299043 new pairs, new total is 299043, 85 new regions, est. runtime PT16H36M48S
+ActiveOrdersRegionTypeSource returned 268693 pairs, adding 58982 new pairs, new total is 358025, 1 new regions, est. runtime PT3H16M36S
+HistoricalOrdersRegionTypeSource returned 224267 pairs, adding 3377 new pairs, new total is 361402, 0 new regions, est. runtime PT11M15S
+TopTradedRegionTypeSource returned 8822 pairs, adding 8822 new pairs, new total is 370224, 0 new regions, est. runtime PT29M24S
+ExplorerRegionTypeSource returned 13894 pairs, adding 11342 new pairs, new total is 381566, 18 new regions, est. runtime PT37M48S
+```
+
+Stats from the 2026-09-17 run, before these changes:
+```
+Source HistoryRegionTypeSource: hit 288765 of 299378 pairs - 96.5%
+Source ActiveOrdersRegionTypeSource: hit 95 of 59184 pairs - 0.2%
+Source HistoricalOrdersRegionTypeSource: hit 21 of 7046 pairs - 0.3%
+Source TopTradedRegionTypeSource: hit 6 of 35534 pairs - 0.0%
+Source ExplorerRegionTypeSource: hit 66 of 16496 pairs - 0.4%
+```
+
+Most hits come from established history.
+The explorer space grew to 204,455 pairs, and the sources find few new pairs past the established history.
